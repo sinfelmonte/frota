@@ -334,7 +334,7 @@ body:not(.is-admin) .admin-only{display:none!important}
       </div>
 
       <div class="panel" id="panel-abast" hidden>
-        <div class="panel-head"><h3>Novo abastecimento</h3><button class="link" data-act="close-abast" type="button">Fechar</button></div>
+        <div class="panel-head"><h3 id="a-titulo">Novo abastecimento</h3><button class="link" data-act="close-abast" type="button">Fechar</button></div>
         <form class="grid" id="form-abast" autocomplete="off">
           <div class="field"><label for="a-moto">Moto</label><select id="a-moto" required></select></div>
           <div class="field"><label for="a-data">Data</label><input type="date" id="a-data" required></div>
@@ -363,7 +363,7 @@ body:not(.is-admin) .admin-only{display:none!important}
       </div>
 
       <div class="panel" id="panel-manut" hidden>
-        <div class="panel-head"><h3>Nova manutenção</h3><button class="link" data-act="close-manut" type="button">Fechar</button></div>
+        <div class="panel-head"><h3 id="t-titulo">Nova manutenção</h3><button class="link" data-act="close-manut" type="button">Fechar</button></div>
         <form class="grid" id="form-manut" autocomplete="off">
           <div class="field"><label for="t-moto">Moto</label><select id="t-moto" required></select></div>
           <div class="field"><label for="t-tipo">Serviço</label><select id="t-tipo"></select></div>
@@ -847,7 +847,7 @@ function renderAbast(){
     rows.map(x=>{const m=motoById(x.moto_id);
       return '<tr><td>'+fmtD(x.data)+'</td><td>'+(m?plate(m.placa,true):'<span class="muted">removida</span>')+'</td><td class="r">'+nf0.format(x.km)+'</td><td class="r">'+nf2.format(x.litros)+'</td><td class="r">'+nf2.format(x.valor/x.litros)+'</td><td class="r">'+brl.format(x.valor)+'</td>'+
       '<td class="r">'+(cons[x.id]?nf1.format(cons[x.id]):'<span class="muted">'+(x.cheio?'—':'parcial')+'</span>')+'</td><td>'+esc(x.posto||'')+'</td><td class="small muted">'+esc(perfilNome(x.usuario_id))+'</td>'+
-      '<td class="r">'+(canDel(x)?'<button class="link danger'+(S.armed==='a:'+x.id?' armed':'')+'" type="button" data-act="del-abast" data-id="'+esc(x.id)+'">'+(S.armed==='a:'+x.id?'Confirmar':'Excluir')+'</button>':'')+'</td></tr>'}).join('')+
+      '<td class="r">'+(isAdmin()?'<button class="link" type="button" data-act="edit-abast" data-id="'+esc(x.id)+'">Editar</button> ':'')+(canDel(x)?'<button class="link danger'+(S.armed==='a:'+x.id?' armed':'')+'" type="button" data-act="del-abast" data-id="'+esc(x.id)+'">'+(S.armed==='a:'+x.id?'Confirmar':'Excluir')+'</button>':'')+'</td></tr>'}).join('')+
     '</tbody><tfoot><tr><td colspan="3" class="muted small">'+rows.length+' registro'+(rows.length>1?'s':'')+'</td><td class="r"><b>'+nf2.format(lt)+'</b></td><td></td><td class="r"><b>'+brl.format(tot)+'</b></td><td colspan="4"></td></tr></tfoot></table></div>';
 }
 
@@ -871,7 +871,7 @@ function renderManut(){
   $('#manut-list').innerHTML=rows.length?'<div class="tablewrap"><table><thead><tr><th>Data</th><th>Moto</th><th>Serviço</th><th class="r">Km</th><th class="r">Custo</th><th>Oficina</th><th>Por</th><th></th></tr></thead><tbody>'+
     rows.map(x=>{const m=motoById(x.moto_id);
       return '<tr><td>'+fmtD(x.data)+'</td><td>'+(m?plate(m.placa,true):'<span class="muted">removida</span>')+'</td><td>'+esc(tipoNome(x))+(x.obs?'<br><span class="small muted">'+esc(x.obs)+'</span>':'')+'</td><td class="r">'+nf0.format(x.km)+'</td><td class="r">'+(x.custo?brl.format(x.custo):'—')+'</td><td>'+esc(x.oficina||'')+'</td><td class="small muted">'+esc(perfilNome(x.usuario_id))+'</td>'+
-      '<td class="r">'+(canDel(x)?'<button class="link danger'+(S.armed==='m:'+x.id?' armed':'')+'" type="button" data-act="del-manut" data-id="'+esc(x.id)+'">'+(S.armed==='m:'+x.id?'Confirmar':'Excluir')+'</button>':'')+'</td></tr>'}).join('')+'</tbody></table></div>':
+      '<td class="r">'+(isAdmin()?'<button class="link" type="button" data-act="edit-manut" data-id="'+esc(x.id)+'">Editar</button> ':'')+(canDel(x)?'<button class="link danger'+(S.armed==='m:'+x.id?' armed':'')+'" type="button" data-act="del-manut" data-id="'+esc(x.id)+'">'+(S.armed==='m:'+x.id?'Confirmar':'Excluir')+'</button>':'')+'</td></tr>'}).join('')+'</tbody></table></div>':
     '<div class="empty"><b>Nenhuma manutenção registrada</b>Registre trocas de óleo e outros serviços para ativar os alertas.</div>';
 }
 
@@ -1051,17 +1051,40 @@ function lastKmHint(selId,hintId){
   h.className='hint';
 }
 function openAbast(motoId){
+  S.editA=null;$('#a-titulo').textContent='Novo abastecimento';$('#a-save').textContent='Salvar abastecimento';
   setTab('abast');
   $('#form-abast').reset();$('#a-data').value=todayStr();$('#a-cheio').checked=true;$('#a-ppl').textContent='';
   fillSelects();if(motoId&&motoById(motoId))$('#a-moto').value=motoId;
   lastKmHint('#a-moto','#a-km-hint');show('#panel-abast');$('#a-km').focus({preventScroll:true});
 }
 function openManut(motoId,tipo){
+  S.editT=null;$('#t-titulo').textContent='Nova manutenção';$('#t-save').textContent='Salvar manutenção';
   setTab('manut');
   $('#form-manut').reset();$('#t-data').value=todayStr();
   fillSelects();if(motoId&&motoById(motoId))$('#t-moto').value=motoId;
   $('#t-tipo').value=tipo||'oleo';if(!$('#t-tipo').value)$('#t-tipo').selectedIndex=0;$('#t-outro-box').hidden=$('#t-tipo').value!=='outro';
   lastKmHint('#t-moto','#t-km-hint');show('#panel-manut');$('#t-km').focus({preventScroll:true});
+}
+function editAbast(id){
+  if(!isAdmin())return;
+  const x=S.abast.find(r=>r.id===id);if(!x)return;
+  openAbast(x.moto_id);
+  S.editA=id;$('#a-titulo').textContent='Editar abastecimento';$('#a-save').textContent='Salvar alterações';
+  $('#a-moto').value=x.moto_id;$('#a-data').value=x.data;$('#a-km').value=String(x.km);
+  $('#a-litros').value=String(x.litros).replace('.',',');$('#a-valor').value=String(x.valor).replace('.',',');
+  $('#a-posto').value=x.posto||'';$('#a-cheio').checked=!!x.cheio;$('#a-km-hint').textContent='';$('#a-km-hint').className='hint';
+}
+function editManut(id){
+  if(!isAdmin())return;
+  const x=S.manut.find(r=>r.id===id);if(!x)return;
+  openManut(x.moto_id,x.tipo);
+  const sel=$('#t-tipo');
+  if(![].some.call(sel.options,o=>o.value===x.tipo)){const o=document.createElement('option');o.value=x.tipo;o.textContent=tipoNome(x);sel.insertBefore(o,sel.firstChild)}
+  sel.value=x.tipo;$('#t-outro-box').hidden=x.tipo!=='outro';
+  S.editT=id;$('#t-titulo').textContent='Editar manutenção';$('#t-save').textContent='Salvar alterações';
+  $('#t-moto').value=x.moto_id;$('#t-outro').value=x.descricao||'';$('#t-data').value=x.data;$('#t-km').value=String(x.km);
+  $('#t-custo').value=x.custo?String(x.custo).replace('.',','):'';$('#t-oficina').value=x.oficina||'';$('#t-obs').value=x.obs||'';
+  $('#t-km-hint').textContent='';$('#t-km-hint').className='hint';
 }
 function openMoto(id){
   if(!isAdmin())return;
@@ -1201,9 +1224,12 @@ $('#form-abast').addEventListener('submit',async e=>{
   if(!(litros>0)){toast('Informe os litros abastecidos.',true);return}
   if(!(valor>0)){toast('Informe o valor total pago.',true);return}
   await busy($('#a-save'),async()=>{
-    const r=await sb.from('abastecimentos').insert({moto_id,data:$('#a-data').value,km,litros,valor,posto:$('#a-posto').value.trim(),cheio:$('#a-cheio').checked});
+    const row={moto_id,data:$('#a-data').value,km,litros,valor,posto:$('#a-posto').value.trim(),cheio:$('#a-cheio').checked};
+    const ed=S.editA&&isAdmin();
+    const r=ed?await sb.from('abastecimentos').update(row).eq('id',S.editA).select():await sb.from('abastecimentos').insert(row);
     if(r.error){dbErr(r.error);return}
-    $('#panel-abast').hidden=true;toast('Abastecimento salvo.');await loadAll();
+    if(ed&&!(r.data&&r.data.length)){toast('Não foi possível salvar a alteração. Rode o script 07 no Supabase.',true);return}
+    S.editA=null;$('#panel-abast').hidden=true;toast(ed?'Abastecimento alterado.':'Abastecimento salvo.');await loadAll();
   });
 });
 $('#form-manut').addEventListener('submit',async e=>{
@@ -1214,9 +1240,12 @@ $('#form-manut').addEventListener('submit',async e=>{
   if(!isFinite(custo)||custo<0){toast('Custo inválido.',true);return}
   if(tipo==='outro'&&!$('#t-outro').value.trim()){toast('Descreva o serviço.',true);return}
   await busy($('#t-save'),async()=>{
-    const r=await sb.from('manutencoes').insert({moto_id,tipo,descricao:tipo==='outro'?$('#t-outro').value.trim():'',data:$('#t-data').value,km,custo,oficina:$('#t-oficina').value.trim(),obs:$('#t-obs').value.trim()});
+    const row={moto_id,tipo,descricao:tipo==='outro'?$('#t-outro').value.trim():'',data:$('#t-data').value,km,custo,oficina:$('#t-oficina').value.trim(),obs:$('#t-obs').value.trim()};
+    const ed=S.editT&&isAdmin();
+    const r=ed?await sb.from('manutencoes').update(row).eq('id',S.editT).select():await sb.from('manutencoes').insert(row);
     if(r.error){dbErr(r.error);return}
-    $('#panel-manut').hidden=true;toast('Manutenção salva.');await loadAll();
+    if(ed&&!(r.data&&r.data.length)){toast('Não foi possível salvar a alteração. Rode o script 07 no Supabase.',true);return}
+    S.editT=null;$('#panel-manut').hidden=true;toast(ed?'Manutenção alterada.':'Manutenção salva.');await loadAll();
   });
 });
 
@@ -1362,14 +1391,16 @@ document.addEventListener('click',async e=>{
   const a=b.dataset.act,id=b.dataset.id;
   switch(a){
     case 'tab':setTab(b.dataset.tab);break;
+    case 'edit-abast':editAbast(id);break;
+    case 'edit-manut':editManut(id);break;
     case 'open-abast':openAbast(b.dataset.moto);break;
     case 'open-manut':openManut(b.dataset.moto,b.dataset.tipo);break;
     case 'open-moto':openMoto(id);break;
     case 'open-ret':openRet(id);break;
     case 'open-usuario':$('#form-usuario').reset();show('#panel-usuario');$('#u-usuario').focus({preventScroll:true});break;
     case 'open-senha':$('#form-senha').reset();show('#panel-senha');break;
-    case 'close-abast':$('#panel-abast').hidden=true;break;
-    case 'close-manut':$('#panel-manut').hidden=true;break;
+    case 'close-abast':S.editA=null;$('#panel-abast').hidden=true;break;
+    case 'close-manut':S.editT=null;$('#panel-manut').hidden=true;break;
     case 'close-moto':$('#panel-moto').hidden=true;break;
     case 'close-ret':$('#panel-ret').hidden=true;break;
     case 'close-usuario':$('#panel-usuario').hidden=true;break;
