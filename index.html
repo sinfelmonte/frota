@@ -648,6 +648,14 @@ function motoStats(m){
   const mt=S.manut.filter(x=>x.moto_id===m.id);
   const kms=[m.km_inicial].concat(f.map(x=>x.km),mt.map(x=>x.km)).filter(v=>typeof v==='number'&&isFinite(v));
   const curKm=kms.length?Math.max.apply(null,kms):null;
+  let curSrc='';
+  if(curKm!==null){
+    const a=f.filter(x=>x.km===curKm).sort((p,q)=>String(q.data).localeCompare(String(p.data)))[0];
+    const g=mt.filter(x=>x.km===curKm).sort((p,q)=>String(q.data).localeCompare(String(p.data)))[0];
+    if(a)curSrc='abastecimento de '+fmtD(a.data);
+    else if(g)curSrc='manutenção de '+fmtD(g.data);
+    else curSrc='km informado no cadastro da moto';
+  }
   let lastFull=null,acc=0,dist=0,lit=0;const cons={};
   f.forEach(r=>{
     if(lastFull!==null){
@@ -656,7 +664,7 @@ function motoStats(m){
     }else if(r.cheio){lastFull=r.km;acc=0}
   });
   const lastFuel=f.length?f.slice().sort((a,b)=>String(b.data).localeCompare(String(a.data)))[0].data:null;
-  return {f,mt,curKm,cons,avg:lit>0?dist/lit:null,lastFuel};
+  return {f,mt,curKm,curSrc,cons,avg:lit>0?dist/lit:null,lastFuel};
 }
 function svcStatus(tipo,st){
   const iv=intervalos()[tipo];
@@ -798,7 +806,7 @@ function renderDash(){
   $('#fleet-table').innerHTML='<div class="tablewrap"><table><thead><tr><th>Moto</th><th class="r">Km atual</th><th class="r">Consumo médio</th><th>Último abastecimento</th><th>Óleo</th><th>Documentos</th></tr></thead><tbody>'+
     as.map(m=>{const st=motoStats(m);const o=svcStatus('oleo',st);
       return '<tr><td><div style="display:flex;gap:10px;align-items:center">'+plate(m.placa,true)+'<span>'+esc(m.apelido||label(m))+'</span></div></td>'+
-      '<td class="r">'+(st.curKm!==null?nf0.format(st.curKm)+' km':'<span class="muted">não informado</span>')+'</td>'+
+      '<td class="r">'+(st.curKm!==null?nf0.format(st.curKm)+' km<br><span class="small muted">'+esc(st.curSrc)+'</span>':'<span class="muted">não informado</span>')+'</td>'+
       '<td class="r">'+(st.avg?nf1.format(st.avg)+' km/l':'<span class="muted">—</span>')+'</td>'+
       '<td>'+(st.lastFuel?fmtD(st.lastFuel):'<span class="muted">—</span>')+'</td>'+
       '<td>'+(o?pill(o.level)+' <span class="small muted">'+(o.last&&o.kmLeft!==null?(o.kmLeft<=0?'vencida':nf0.format(o.kmLeft)+' km'):'')+'</span>':'')+'</td><td><div class="docline">'+docPill(m,'ipva')+docPill(m,'lic')+'</div></td></tr>'}).join('')+'</tbody></table></div>';
@@ -1039,7 +1047,7 @@ function show(panel){const p=$(panel);p.hidden=false;p.scrollIntoView({block:'st
 function lastKmHint(selId,hintId){
   const m=motoById($(selId).value);const h=$(hintId);
   if(!m){h.textContent='';return}
-  const st=motoStats(m);h.textContent=st.curKm!==null?'Último km conhecido: '+nf0.format(st.curKm):'Ainda sem km registrado';
+  const st=motoStats(m);h.textContent=st.curKm!==null?'Último km conhecido: '+nf0.format(st.curKm)+' ('+st.curSrc+')':'Ainda sem km registrado';
   h.className='hint';
 }
 function openAbast(motoId){
@@ -1405,8 +1413,9 @@ document.addEventListener('click',async e=>{
       const key=(a==='del-abast'?'a:':'m:')+id;
       if(S.armed!==key){arm(key);break}
       S.armed=null;
-      const r=await sb.from(a==='del-abast'?'abastecimentos':'manutencoes').delete().eq('id',id);
+      const r=await sb.from(a==='del-abast'?'abastecimentos':'manutencoes').delete().eq('id',id).select();
       if(r.error){dbErr(r.error);renderAll();break}
+      if(!r.data||!r.data.length){toast('Não foi possível excluir: só o administrador apaga registros com mais de 24 h ou de outra pessoa.');await loadAll();break}
       toast('Registro excluído.');await loadAll();break}
     case 'export-abast':exportCsv('abast');break;
     case 'export-manut':exportCsv('manut');break;
