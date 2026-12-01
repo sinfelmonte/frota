@@ -152,6 +152,20 @@ input:focus,select:focus{outline:2px solid var(--accent);outline-offset:0;border
 .check input{width:18px;height:18px;accent-color:var(--accent)}
 .check label{font-size:14px;color:var(--fg)}
 .hint{font-size:12px;color:var(--muted);min-height:1.2em}
+.moto-sel{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.moto-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.moto-pick button{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;font:inherit;color:var(--fg);background:var(--surface);border:1.5px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer}
+.moto-pick button:hover{border-color:var(--accent)}
+.moto-pick button[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent)}
+.moto-pick .mp-nome{font:700 17px/1.2 var(--font-display);overflow-wrap:anywhere}
+.moto-pick.erro button{border-color:#C0392B}
+.modal{position:fixed;inset:0;background:rgba(10,18,26,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+.modal[hidden]{display:none}
+.modal .box{background:var(--surface);color:var(--fg);border-radius:10px;max-width:420px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.modal h3{margin:0;font-size:18px}
+.modal .mp-nome{font:700 22px/1.2 var(--font-display)}
+.modal .resumo{font-size:13px;color:var(--muted);margin:0}
+.modal .acoes{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .hint.warn{color:var(--warn)}
 .form-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .sect-title{grid-column:1/-1;margin-top:4px;padding-top:12px;border-top:1px solid var(--line)}
@@ -336,7 +350,7 @@ body:not(.is-admin) .admin-only{display:none!important}
       <div class="panel" id="panel-abast" hidden>
         <div class="panel-head"><h3 id="a-titulo">Novo abastecimento</h3><button class="link" data-act="close-abast" type="button">Fechar</button></div>
         <form class="grid" id="form-abast" autocomplete="off">
-          <div class="field"><label for="a-moto">Moto</label><select id="a-moto" required></select></div>
+          <div class="field"><label id="a-moto-lb">Moto</label><select id="a-moto" class="moto-sel" tabindex="-1" aria-hidden="true"></select><div class="moto-pick" id="a-moto-pick" role="radiogroup" aria-label="Moto"></div></div>
           <div class="field"><label for="a-data">Data</label><input type="date" id="a-data" required></div>
           <div class="field"><label for="a-km">Km do odômetro</label><input type="text" id="a-km" inputmode="numeric" required placeholder="ex.: 48350"><span class="hint" id="a-km-hint"></span></div>
           <div class="field"><label for="a-litros">Litros</label><input type="text" id="a-litros" inputmode="decimal" required placeholder="ex.: 6,5"></div>
@@ -365,7 +379,7 @@ body:not(.is-admin) .admin-only{display:none!important}
       <div class="panel" id="panel-manut" hidden>
         <div class="panel-head"><h3 id="t-titulo">Nova manutenção</h3><button class="link" data-act="close-manut" type="button">Fechar</button></div>
         <form class="grid" id="form-manut" autocomplete="off">
-          <div class="field"><label for="t-moto">Moto</label><select id="t-moto" required></select></div>
+          <div class="field"><label id="t-moto-lb">Moto</label><select id="t-moto" class="moto-sel" tabindex="-1" aria-hidden="true"></select><div class="moto-pick" id="t-moto-pick" role="radiogroup" aria-label="Moto"></div></div>
           <div class="field"><label for="t-tipo">Serviço</label><select id="t-tipo"></select></div>
           <div class="field" id="t-outro-box" hidden><label for="t-outro">Descreva o serviço</label><input type="text" id="t-outro"></div>
           <div class="field"><label for="t-data">Data</label><input type="date" id="t-data" required></div>
@@ -499,6 +513,15 @@ body:not(.is-admin) .admin-only{display:none!important}
   </div>
 
   <div id="setup" class="banner" hidden></div>
+</div>
+<div class="modal" id="confirm-moto" role="dialog" aria-modal="true" aria-labelledby="cm-titulo" hidden>
+  <div class="box">
+    <h3 id="cm-titulo">Confirme a moto</h3>
+    <div><div class="mp-nome" id="cm-nome"></div><div id="cm-placa" style="margin-top:6px"></div></div>
+    <p class="resumo" id="cm-resumo"></p>
+    <p style="margin:0">Tem certeza de que escolheu a moto correta?</p>
+    <div class="acoes"><button class="btn" type="button" id="cm-nao">Voltar e corrigir</button><button class="btn primary" type="button" id="cm-sim">Sim, está correta</button></div>
+  </div>
 </div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -903,13 +926,38 @@ function renderUsuarios(){
         '<button class="link" type="button" data-act="toggle-papel" data-id="'+esc(p.id)+'">'+(p.papel==='admin'?'Tornar funcionário':'Tornar administrador')+'</button>')+'</td></tr>'}).join('')+'</tbody></table></div>';
 }
 
+const nomeMoto=m=>m.apelido||label(m)||m.placa;
+function renderPick(selId,lista){
+  const box=$(selId+'-pick'),v=$(selId).value;
+  box.classList.remove('erro');
+  box.innerHTML=lista.length?lista.map(m=>'<button type="button" role="radio" aria-checked="'+(m.id===v)+'" data-pick="'+esc(selId)+'" data-id="'+esc(m.id)+'"><span class="mp-nome">'+esc(nomeMoto(m))+'</span>'+plate(m.placa,true)+'</button>').join(''):'<div class="empty">Nenhuma moto ativa cadastrada.</div>';
+}
+function escolherMoto(selId,id){
+  const el=$(selId);el.value=id;
+  [].forEach.call($(selId+'-pick').querySelectorAll('button'),b=>b.setAttribute('aria-checked',String(b.dataset.id===id)));
+  $(selId+'-pick').classList.remove('erro');
+  el.dispatchEvent(new Event('change'));
+}
+function confirmarMoto(m,resumo){
+  return new Promise(res=>{
+    const md=$('#confirm-moto');
+    $('#cm-nome').textContent=nomeMoto(m);$('#cm-placa').innerHTML=plate(m.placa);$('#cm-resumo').textContent=resumo||'';
+    const fim=v=>{md.hidden=true;$('#cm-sim').onclick=$('#cm-nao').onclick=null;document.removeEventListener('keydown',kd);res(v)};
+    const kd=e=>{if(e.key==='Escape')fim(false)};
+    document.addEventListener('keydown',kd);
+    $('#cm-sim').onclick=()=>fim(true);$('#cm-nao').onclick=()=>fim(false);
+    md.hidden=false;$('#cm-nao').focus();
+  });
+}
 function fillSelects(){
   const as=ativas(), all=S.motos.slice().sort((a,b)=>a.placa.localeCompare(b.placa));
-  const opt=m=>'<option value="'+esc(m.id)+'">'+esc(m.placa)+' · '+esc(m.apelido||label(m))+'</option>';
+  const opt=m=>'<option value="'+esc(m.id)+'">'+esc(nomeMoto(m))+' · '+esc(m.placa)+'</option>';
   [['#a-moto',as,false],['#t-moto',as,false],['#d-moto',as,false],['#f-abast',all,true],['#f-manut',all,true],['#f-docs',all,true]].forEach(a=>{
     const el=$(a[0]);const v=el.value;
-    el.innerHTML=(a[2]?'<option value="">Todas as motos</option>':'')+(a[1].length?a[1].map(opt).join(''):(a[2]?'':'<option value="">Nenhuma moto cadastrada</option>'));
+    const pick=a[0]==='#a-moto'||a[0]==='#t-moto';
+    el.innerHTML=(a[2]?'<option value="">Todas as motos</option>':'')+(pick?'<option value="">Selecione a moto</option>':'')+(a[1].length?a[1].map(opt).join(''):(a[2]||pick?'':'<option value="">Nenhuma moto cadastrada</option>'));
     if(v&&[].some.call(el.options,o=>o.value===v))el.value=v;
+    if(pick)renderPick(a[0],a[1]);
   });
   const ts=$('#t-tipo'),tv=ts.value;ts.innerHTML=tipos().concat([{k:'outro',nome:'Outro serviço'}]).map(t=>'<option value="'+esc(t.k)+'">'+esc(t.nome)+'</option>').join('');
   if(tv&&[].some.call(ts.options,o=>o.value===tv))ts.value=tv;
@@ -1054,14 +1102,14 @@ function openAbast(motoId){
   S.editA=null;$('#a-titulo').textContent='Novo abastecimento';$('#a-save').textContent='Salvar abastecimento';
   setTab('abast');
   $('#form-abast').reset();$('#a-data').value=todayStr();$('#a-cheio').checked=true;$('#a-ppl').textContent='';
-  fillSelects();if(motoId&&motoById(motoId))$('#a-moto').value=motoId;
+  $('#a-moto').value='';fillSelects();
   lastKmHint('#a-moto','#a-km-hint');show('#panel-abast');$('#a-km').focus({preventScroll:true});
 }
 function openManut(motoId,tipo){
   S.editT=null;$('#t-titulo').textContent='Nova manutenção';$('#t-save').textContent='Salvar manutenção';
   setTab('manut');
   $('#form-manut').reset();$('#t-data').value=todayStr();
-  fillSelects();if(motoId&&motoById(motoId))$('#t-moto').value=motoId;
+  $('#t-moto').value='';fillSelects();
   $('#t-tipo').value=tipo||'oleo';if(!$('#t-tipo').value)$('#t-tipo').selectedIndex=0;$('#t-outro-box').hidden=$('#t-tipo').value!=='outro';
   lastKmHint('#t-moto','#t-km-hint');show('#panel-manut');$('#t-km').focus({preventScroll:true});
 }
@@ -1070,7 +1118,7 @@ function editAbast(id){
   const x=S.abast.find(r=>r.id===id);if(!x)return;
   openAbast(x.moto_id);
   S.editA=id;$('#a-titulo').textContent='Editar abastecimento';$('#a-save').textContent='Salvar alterações';
-  $('#a-moto').value=x.moto_id;$('#a-data').value=x.data;$('#a-km').value=String(x.km);
+  escolherMoto('#a-moto',x.moto_id);$('#a-data').value=x.data;$('#a-km').value=String(x.km);
   $('#a-litros').value=String(x.litros).replace('.',',');$('#a-valor').value=String(x.valor).replace('.',',');
   $('#a-posto').value=x.posto||'';$('#a-cheio').checked=!!x.cheio;$('#a-km-hint').textContent='';$('#a-km-hint').className='hint';
 }
@@ -1082,7 +1130,7 @@ function editManut(id){
   if(![].some.call(sel.options,o=>o.value===x.tipo)){const o=document.createElement('option');o.value=x.tipo;o.textContent=tipoNome(x);sel.insertBefore(o,sel.firstChild)}
   sel.value=x.tipo;$('#t-outro-box').hidden=x.tipo!=='outro';
   S.editT=id;$('#t-titulo').textContent='Editar manutenção';$('#t-save').textContent='Salvar alterações';
-  $('#t-moto').value=x.moto_id;$('#t-outro').value=x.descricao||'';$('#t-data').value=x.data;$('#t-km').value=String(x.km);
+  escolherMoto('#t-moto',x.moto_id);$('#t-outro').value=x.descricao||'';$('#t-data').value=x.data;$('#t-km').value=String(x.km);
   $('#t-custo').value=x.custo?String(x.custo).replace('.',','):'';$('#t-oficina').value=x.oficina||'';$('#t-obs').value=x.obs||'';
   $('#t-km-hint').textContent='';$('#t-km-hint').className='hint';
 }
@@ -1218,11 +1266,12 @@ async function excluirMoto(){
 
 $('#form-abast').addEventListener('submit',async e=>{
   e.preventDefault();
-  const moto_id=$('#a-moto').value;if(!moto_id){toast('Escolha a moto.',true);return}
+  const moto_id=$('#a-moto').value;if(!moto_id){$('#a-moto-pick').classList.add('erro');$('#a-moto-pick').scrollIntoView({block:'center',behavior:'smooth'});toast('Selecione a moto.',true);return}
   const km=kmNum($('#a-km').value),litros=num($('#a-litros').value),valor=num($('#a-valor').value);
   if(!(km>0)){toast('Informe o km do odômetro.',true);return}
   if(!(litros>0)){toast('Informe os litros abastecidos.',true);return}
   if(!(valor>0)){toast('Informe o valor total pago.',true);return}
+  if(!await confirmarMoto(motoById(moto_id),'Abastecimento de '+nf2.format(litros)+' L · '+nf0.format(km)+' km · '+fmtD($('#a-data').value)))return;
   await busy($('#a-save'),async()=>{
     const row={moto_id,data:$('#a-data').value,km,litros,valor,posto:$('#a-posto').value.trim(),cheio:$('#a-cheio').checked};
     const ed=S.editA&&isAdmin();
@@ -1234,11 +1283,12 @@ $('#form-abast').addEventListener('submit',async e=>{
 });
 $('#form-manut').addEventListener('submit',async e=>{
   e.preventDefault();
-  const moto_id=$('#t-moto').value;if(!moto_id){toast('Escolha a moto.',true);return}
+  const moto_id=$('#t-moto').value;if(!moto_id){$('#t-moto-pick').classList.add('erro');$('#t-moto-pick').scrollIntoView({block:'center',behavior:'smooth'});toast('Selecione a moto.',true);return}
   const tipo=$('#t-tipo').value,km=kmNum($('#t-km').value),custoRaw=$('#t-custo').value.trim(),custo=custoRaw?num(custoRaw):0;
   if(!isFinite(km)){toast('Informe o km do odômetro.',true);return}
   if(!isFinite(custo)||custo<0){toast('Custo inválido.',true);return}
   if(tipo==='outro'&&!$('#t-outro').value.trim()){toast('Descreva o serviço.',true);return}
+  if(!await confirmarMoto(motoById(moto_id),$('#t-tipo').selectedOptions[0].textContent+' · '+nf0.format(km)+' km · '+fmtD($('#t-data').value)))return;
   await busy($('#t-save'),async()=>{
     const row={moto_id,tipo,descricao:tipo==='outro'?$('#t-outro').value.trim():'',data:$('#t-data').value,km,custo,oficina:$('#t-oficina').value.trim(),obs:$('#t-obs').value.trim()};
     const ed=S.editT&&isAdmin();
@@ -1387,6 +1437,7 @@ function exportCsv(kind){
 
 /* ---------- eventos ---------- */
 document.addEventListener('click',async e=>{
+  const pk=e.target.closest('[data-pick]');if(pk){escolherMoto(pk.dataset.pick,pk.dataset.id);return}
   const b=e.target.closest('[data-act]');if(!b)return;
   const a=b.dataset.act,id=b.dataset.id;
   switch(a){
