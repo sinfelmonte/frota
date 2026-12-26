@@ -173,6 +173,7 @@ input:focus,select:focus{outline:2px solid var(--accent);outline-offset:0;border
 .modal .box{background:var(--surface);color:var(--fg);border-radius:10px;max-width:420px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
 .modal h3{margin:0;font-size:18px}
 .modal .mp-nome{font:700 22px/1.2 var(--font-display)}
+.modal .senha-num{font:700 40px/1.2 var(--font-display);letter-spacing:.2em;text-align:center;user-select:all}
 .modal .resumo{font-size:13px;color:var(--muted);margin:0}
 .modal .acoes{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .hint.warn{color:var(--warn)}
@@ -239,7 +240,7 @@ body:not(.is-admin) .admin-only{display:none!important}
         <span><b id="who-nome"></b><span class="badge" id="who-papel"></span></span>
         <div class="btns">
           <button class="btn small" type="button" data-instalar hidden>Instalar app</button>
-          <button class="btn small" type="button" data-act="open-senha">Alterar senha</button>
+          <button class="btn small admin-only" type="button" data-act="open-senha">Alterar senha</button>
           <button class="btn small" type="button" id="push-ativar" hidden></button>
           <button class="btn small" type="button" data-act="sair">Sair</button>
         </div>
@@ -249,9 +250,9 @@ body:not(.is-admin) .admin-only{display:none!important}
     <div class="panel" id="panel-senha" hidden>
       <div class="panel-head"><h3>Alterar minha senha</h3><button class="link" data-act="close-senha" type="button">Fechar</button></div>
       <form class="grid" id="form-senha" autocomplete="off">
-        <div class="field"><label for="s-nova">Nova senha</label><input type="password" id="s-nova" autocomplete="new-password" minlength="6" required></div>
-        <div class="field"><label for="s-conf">Repita a nova senha</label><input type="password" id="s-conf" autocomplete="new-password" minlength="6" required></div>
-        <div class="form-actions"><button class="btn primary" type="submit">Salvar senha</button><span class="hint">Mínimo de 6 caracteres.</span></div>
+        <div class="field"><label for="s-nova">Nova senha</label><input type="password" id="s-nova" autocomplete="new-password" minlength="10" required></div>
+        <div class="field"><label for="s-conf">Repita a nova senha</label><input type="password" id="s-conf" autocomplete="new-password" minlength="10" required></div>
+        <div class="form-actions"><button class="btn primary" type="submit">Salvar senha</button><span class="hint">Mínimo de 10 caracteres.</span></div>
       </form>
     </div>
 
@@ -516,15 +517,16 @@ body:not(.is-admin) .admin-only{display:none!important}
         <form class="grid" id="form-usuario" autocomplete="off">
           <div class="field"><label for="u-usuario">Usuário (para entrar)</label><input type="text" id="u-usuario" autocapitalize="none" required placeholder="ex.: joao"><span class="hint">Só letras, números, ponto e traço.</span></div>
           <div class="field"><label for="u-nome">Nome</label><input type="text" id="u-nome" required placeholder="ex.: João da Silva"></div>
-          <div class="field"><label for="u-senha">Senha inicial</label><input type="password" id="u-senha" autocomplete="new-password" minlength="6" required><span class="hint">A pessoa pode trocar depois.</span></div>
+          <div class="field" id="u-senha-box" hidden><label for="u-senha">Senha inicial</label><input type="password" id="u-senha" autocomplete="new-password" minlength="10"><span class="hint">Mínimo de 10 caracteres.</span></div>
           <div class="field"><label for="u-papel">Perfil</label>
             <select id="u-papel"><option value="funcionario">Funcionário (registra abastecimento e manutenção)</option><option value="admin">Administrador (acesso total)</option></select></div>
+          <p class="hint field wide" id="u-sorteio">A senha do funcionário é sorteada pelo sistema e aparece depois de criar.</p>
           <div class="form-actions"><button class="btn primary" type="submit" id="u-save">Criar usuário</button><button class="btn" type="button" data-act="close-usuario">Cancelar</button></div>
         </form>
       </div>
 
       <div id="usuarios-list"></div>
-      <p class="hint">Esqueceu a senha de alguém? Desative o usuário e crie outro com um novo nome de usuário, ou redefina a senha no painel do Supabase (Authentication → Users).</p>
+      <p class="hint">Funcionário esqueceu a senha? Toque em "Nova senha": o sistema sorteia 6 números e a senha antiga deixa de valer.</p>
     </section>
   </div>
 
@@ -537,6 +539,15 @@ body:not(.is-admin) .admin-only{display:none!important}
     <p class="resumo" id="cm-resumo"></p>
     <p style="margin:0">Tem certeza de que escolheu a moto correta?</p>
     <div class="acoes"><button class="btn" type="button" id="cm-nao">Voltar e corrigir</button><button class="btn primary" type="button" id="cm-sim">Sim, está correta</button></div>
+  </div>
+</div>
+<div class="modal" id="senha-nova" role="dialog" aria-modal="true" aria-labelledby="sn-titulo" hidden>
+  <div class="box">
+    <h3 id="sn-titulo">Senha nova</h3>
+    <div>Usuário: <b id="sn-usuario"></b></div>
+    <div class="senha-num" id="sn-senha"></div>
+    <p class="resumo">Entregue só para essa pessoa. Depois de fechar, a senha não aparece de novo.</p>
+    <div class="acoes"><button class="btn primary" type="button" id="sn-ok">Já anotei, fechar</button></div>
   </div>
 </div>
 <div class="modal" id="ajuda-instalar" role="dialog" aria-modal="true" aria-labelledby="ai-titulo" hidden>
@@ -963,6 +974,7 @@ function renderUsuarios(){
       return '<tr><td>'+esc(p.nome)+(eu?' <span class="small muted">(você)</span>':'')+'</td><td>'+esc(p.usuario)+'</td><td>'+(p.papel==='admin'?'Administrador':'Funcionário')+'</td>'+
       '<td>'+(p.ativo?'<span class="pill ok">Ativo</span>':'<span class="pill bad">Desativado</span>')+'</td>'+
       '<td class="r">'+(eu?'':
+        (p.papel==='admin'?'':'<button class="link" type="button" data-act="nova-senha" data-id="'+esc(p.id)+'">'+(S.armed==='s:'+p.id?'Confirmar: trocar a senha':'Nova senha')+'</button> ')+
         '<button class="link" type="button" data-act="toggle-ativo" data-id="'+esc(p.id)+'">'+(p.ativo?'Desativar':'Ativar')+'</button> '+
         '<button class="link" type="button" data-act="toggle-papel" data-id="'+esc(p.id)+'">'+(p.papel==='admin'?'Tornar funcionário':'Tornar administrador')+'</button>')+'</td></tr>'}).join('')+'</tbody></table></div>';
 }
@@ -1433,11 +1445,12 @@ $('#form-usuario').addEventListener('submit',async e=>{
   const usuario=userToEmail($('#u-usuario').value).split('@')[0];
   const nome=$('#u-nome').value.trim(),senha=$('#u-senha').value,papel=$('#u-papel').value;
   if(!usuario){toast('Informe um usuário com letras e números.',true);return}
-  if(senha.length<6){toast('A senha precisa ter pelo menos 6 caracteres.',true);return}
+  const func=papel==='funcionario';
+  if(!func&&senha.length<10){toast('A senha do administrador precisa ter pelo menos 10 caracteres.',true);return}
   await busy($('#u-save'),async()=>{
     // cliente separado, sem guardar sessão, para não trocar o login do administrador
     const tmp=window.supabase.createClient(baseUrl(),CFG.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-    const {data,error}=await tmp.auth.signUp({email:userToEmail(usuario),password:senha,options:{data:{nome}}});
+    const {data,error}=await tmp.auth.signUp({email:userToEmail(usuario),password:func?senhaProvisoria():senha,options:{data:{nome}}});
     if(error){
       console.error(error);
       toast(/registered|already/i.test(error.message||'')?'Esse usuário já existe.':'Não foi possível criar o usuário: '+(error.message||''),true);return;
@@ -1445,9 +1458,23 @@ $('#form-usuario').addEventListener('submit',async e=>{
     if(!data||!data.user){toast('Não foi possível criar o usuário.',true);return}
     const r=await sb.from('perfis').update({nome,papel,ativo:true}).eq('id',data.user.id);
     if(r.error){dbErr(r.error,'Usuário criado, mas não consegui ativá-lo. Ative na lista.');await loadAll();return}
-    $('#panel-usuario').hidden=true;toast('Usuário '+usuario+' criado.');await loadAll();
+    $('#panel-usuario').hidden=true;toast('Usuário '+usuario+' criado.');
+    if(func)await novaSenha(data.user.id,usuario);
+    await loadAll();
   });
 });
+// Vale só entre criar a conta e o sorteio; ninguém chega a ver.
+function senhaProvisoria(){return Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')}
+function campoSenhaUsuario(){
+  const func=$('#u-papel').value==='funcionario';
+  $('#u-senha-box').hidden=func;$('#u-senha').required=!func;$('#u-sorteio').hidden=!func;
+}
+async function novaSenha(id,usuario){
+  const r=await sb.rpc('redefinir_senha',{p_id:id});
+  if(r.error){dbErr(r.error,'Não consegui gerar a senha. Tente em "Nova senha".');return}
+  $('#sn-usuario').textContent=usuario;$('#sn-senha').textContent=r.data;$('#senha-nova').hidden=false;
+  $('#sn-ok').onclick=()=>{$('#sn-senha').textContent='';$('#senha-nova').hidden=true};
+}
 async function updPerfil(id,patch,msg){
   if(!isAdmin()||id===S.perfil.id)return;
   const r=await sb.from('perfis').update(patch).eq('id',id);
@@ -1494,7 +1521,7 @@ document.addEventListener('click',async e=>{
     case 'open-manut':openManut(b.dataset.moto,b.dataset.tipo);break;
     case 'open-moto':openMoto(id);break;
     case 'open-ret':openRet(id);break;
-    case 'open-usuario':$('#form-usuario').reset();show('#panel-usuario');$('#u-usuario').focus({preventScroll:true});break;
+    case 'open-usuario':$('#form-usuario').reset();campoSenhaUsuario();show('#panel-usuario');$('#u-usuario').focus({preventScroll:true});break;
     case 'open-senha':$('#form-senha').reset();show('#panel-senha');break;
     case 'close-abast':S.editA=null;$('#panel-abast').hidden=true;break;
     case 'close-manut':S.editT=null;$('#panel-manut').hidden=true;break;
@@ -1557,10 +1584,17 @@ document.addEventListener('click',async e=>{
       S.armed=null;mudarTipo(id,'remover');break}
     case 'rest-tipo':mudarTipo(id,'restaurar');break;
     case 'toggle-ativo':{const p=S.perfis.find(x=>x.id===id);if(p)updPerfil(id,{ativo:!p.ativo},p.ativo?'Usuário desativado.':'Usuário ativado.');break}
-    case 'toggle-papel':{const p=S.perfis.find(x=>x.id===id);if(p)updPerfil(id,{papel:p.papel==='admin'?'funcionario':'admin'},'Perfil alterado.');break}
+    case 'toggle-papel':{const p=S.perfis.find(x=>x.id===id);if(p)updPerfil(id,{papel:p.papel==='admin'?'funcionario':'admin'},p.papel==='admin'?'Perfil alterado.':'Perfil alterado. Essa pessoa deve criar uma senha longa em "Alterar senha".');break}
+    case 'nova-senha':{
+      const p=S.perfis.find(x=>x.id===id);if(!isAdmin()||!p)break;
+      const key='s:'+id;
+      if(S.armed!==key){arm(key);break}
+      S.armed=null;renderAll();
+      await novaSenha(id,p.usuario);break}
     case 'sair':b.disabled=true;try{await window.FrotaPush.sair();await sb.auth.signOut()}finally{b.disabled=false}break;
   }
 });
+$('#u-papel').addEventListener('change',campoSenhaUsuario);
 $('#ajustes-body').addEventListener('input',()=>{S.ajustesDirty=true});
 $('#a-moto').addEventListener('change',()=>lastKmHint('#a-moto','#a-km-hint'));
 $('#t-moto').addEventListener('change',()=>lastKmHint('#t-moto','#t-km-hint'));
@@ -1587,7 +1621,7 @@ $('#t-km').addEventListener('input',()=>kmWarn('#t-moto','#t-km','#t-km-hint'));
 $('#form-senha').addEventListener('submit',async e=>{
   e.preventDefault();
   const n=$('#s-nova').value,c=$('#s-conf').value;
-  if(n.length<6){toast('A senha precisa ter pelo menos 6 caracteres.',true);return}
+  if(n.length<10){toast('A senha precisa ter pelo menos 10 caracteres.',true);return}
   if(n!==c){toast('As senhas não são iguais.',true);return}
   const r=await sb.auth.updateUser({password:n});
   if(r.error){toast('Não foi possível trocar a senha: '+(r.error.message||''),true);return}
