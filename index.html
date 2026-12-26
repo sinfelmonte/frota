@@ -43,6 +43,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-body);
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 [hidden]{display:none!important}
 .wrap{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+#app{display:flex;flex-direction:column;gap:20px;min-width:0}
 h1,h2,h3{font-family:var(--font-display);margin:0;text-wrap:balance;line-height:1.05}
 h1{font-size:34px;letter-spacing:.04em;text-transform:uppercase;font-weight:700}
 h2{font-size:24px;letter-spacing:.03em;text-transform:uppercase;font-weight:700}
@@ -69,8 +70,8 @@ p{margin:0}
 .login-msg{color:var(--bad);font-weight:500;min-height:1.3em}
 
 /* abas */
-nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
-nav.tabs button{background:none;border:0;color:var(--muted);font:600 15px var(--font-body);padding:10px 14px;cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent;margin-bottom:-1px}
+nav.tabs{display:flex;gap:4px;box-shadow:inset 0 -1px 0 var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;flex:none}
+nav.tabs button{background:none;border:0;color:var(--muted);font:600 15px var(--font-body);padding:10px 14px;cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent}
 nav.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
 nav.tabs button:hover{color:var(--fg)}
 section.view{display:flex;flex-direction:column;gap:18px;min-width:0}
@@ -319,7 +320,7 @@ body:not(.is-admin) .admin-only{display:none!important}
           <div class="field"><label for="m-lic">Licenciamento pago até o ano</label><select id="m-lic"></select></div>
           <div class="field"><label for="m-ipva-venc">Próximo vencimento do IPVA</label><input type="date" id="m-ipva-venc"></div>
           <div class="field"><label for="m-lic-venc">Próximo vencimento do licenc.</label><input type="date" id="m-lic-venc"></div>
-          <p class="hint field wide">Com a data preenchida, o sistema avisa 30 dias antes (e por e-mail, se ligado). Ao pagar, atualize o ano pago e a próxima data.</p>
+          <p class="hint field wide">Com a data preenchida, o painel avisa 30 dias antes; o e-mail, se ligado, sai a partir de 7 dias antes. Ao pagar, atualize o ano pago e a próxima data.</p>
           <div class="field wide"><label for="m-crlv">Anexar CRLV (PDF ou foto)</label>
             <input type="file" id="m-crlv" accept=".pdf,image/jpeg,image/png">
             <span class="hint">Até 10 MB. Todos os usuários do sistema conseguem abrir o arquivo.</span>
@@ -452,12 +453,13 @@ body:not(.is-admin) .admin-only{display:none!important}
     <section class="view admin-only" id="view-relatorio" hidden>
       <div class="head-row">
         <h2>Custo mensal por moto</h2>
-        <div class="btns"><button class="btn" data-act="export-rel" type="button">Exportar CSV</button><button class="btn" data-act="imprimir" type="button">Imprimir</button></div>
+        <div class="btns"><button class="btn" data-act="export-rel" type="button">Exportar CSV</button><button class="btn" data-act="imprimir" type="button">Imprimir</button><button class="btn" data-act="copia" type="button">Baixar cópia dos dados</button></div>
       </div>
       <div class="filters"><label class="label-up" for="rel-mes">Mês</label><select id="rel-mes"></select></div>
       <div id="rel-body"></div>
       <div><h3 style="margin-bottom:10px">Últimos 6 meses</h3><div id="rel-hist"></div></div>
       <p class="hint">Combustível vem dos abastecimentos, manutenção da aba Manutenção, e “Seguro e multas” dos documentos que tiverem valor. Notas de manutenção anexadas não entram, para não contar em dobro.</p>
+      <p class="hint">“Baixar cópia dos dados” salva todos os registros num arquivo, sem os anexos (CRLV e documentos). Baixe de tempos em tempos e guarde em lugar seguro, porque o arquivo tem dados das motos e dos usuários.</p>
     </section>
 
     <!-- AVISOS -->
@@ -587,7 +589,7 @@ body:not(.is-admin) .admin-only{display:none!important}
 <div class="versao-nova" id="versao-nova" role="status" hidden><span>Há uma versão nova do sistema.</span><button class="btn primary small" type="button" id="versao-atualizar">Atualizar</button></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="lib/supabase-2.45.4.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="push.js"></script>
@@ -609,6 +611,8 @@ const nf1=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:1,maximumFraction
 const nf2=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const num=v=>{v=String(v==null?'':v).trim().replace(/\s/g,'');if(!v)return NaN;if(v.indexOf(',')>=0)v=v.replace(/\./g,'').replace(',','.');return Number(v)};
+// dinheiro: "1.200" é mil e duzentos (em litros o ponto continua sendo decimal)
+const reais=v=>{const t=String(v==null?'':v).replace(/\s/g,'');return /^\d{1,3}(\.\d{3})+$/.test(t)?Number(t.replace(/\./g,'')):num(t)};
 const kmNum=v=>{const t=String(v==null?'':v).replace(/\D/g,'');return t?Number(t):NaN};
 
 const CFG=window.FROTA_CONFIG||{};
@@ -1337,7 +1341,7 @@ async function excluirMoto(){
 $('#form-abast').addEventListener('submit',async e=>{
   e.preventDefault();
   const moto_id=$('#a-moto').value;if(!moto_id){$('#a-moto-pick').classList.add('erro');$('#a-moto-pick').scrollIntoView({block:'center',behavior:'smooth'});toast('Selecione a moto.',true);return}
-  const km=kmNum($('#a-km').value),litros=num($('#a-litros').value),valor=num($('#a-valor').value);
+  const km=kmNum($('#a-km').value),litros=num($('#a-litros').value),valor=reais($('#a-valor').value);
   if(!(km>0)){toast('Informe o km do odômetro.',true);return}
   if(!(litros>0)){toast('Informe os litros abastecidos.',true);return}
   if(!(valor>0)){toast('Informe o valor total pago.',true);return}
@@ -1354,7 +1358,7 @@ $('#form-abast').addEventListener('submit',async e=>{
 $('#form-manut').addEventListener('submit',async e=>{
   e.preventDefault();
   const moto_id=$('#t-moto').value;if(!moto_id){$('#t-moto-pick').classList.add('erro');$('#t-moto-pick').scrollIntoView({block:'center',behavior:'smooth'});toast('Selecione a moto.',true);return}
-  const tipo=$('#t-tipo').value,km=kmNum($('#t-km').value),custoRaw=$('#t-custo').value.trim(),custo=custoRaw?num(custoRaw):0;
+  const tipo=$('#t-tipo').value,km=kmNum($('#t-km').value),custoRaw=$('#t-custo').value.trim(),custo=custoRaw?reais(custoRaw):0;
   if(!isFinite(km)){toast('Informe o km do odômetro.',true);return}
   if(!isFinite(custo)||custo<0){toast('Custo inválido.',true);return}
   if(tipo==='outro'&&!$('#t-outro').value.trim()){toast('Descreva o serviço.',true);return}
@@ -1374,7 +1378,7 @@ $('#form-doc').addEventListener('submit',async e=>{
   const moto_id=$('#d-moto').value;if(!moto_id){toast('Escolha a moto.',true);return}
   const tipo=$('#d-tipo').value,titulo=$('#d-titulo').value.trim();
   if(!titulo){toast('Informe um título.',true);return}
-  const vRaw=$('#d-valor').value.trim(),valor=vRaw?num(vRaw):null;
+  const vRaw=$('#d-valor').value.trim(),valor=vRaw?reais(vRaw):null;
   if(vRaw&&(!isFinite(valor)||valor<0)){toast('Valor inválido.',true);return}
   const data=$('#d-data').value,venc=$('#d-venc').value||null;
   if(venc&&venc<data){toast('O vencimento não pode ser antes da data do documento.',true);return}
@@ -1496,7 +1500,8 @@ async function updPerfil(id,patch,msg){
 
 /* ---------- exportação ---------- */
 function exportCsv(kind){
-  const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  // texto que começa com = + - @ recebe um apóstrofo, para a planilha não ler como fórmula
+  const q=v=>{let t=String(v==null?'':v);if(typeof v==='string'&&/^[=+\-@\t\r]/.test(t)&&!/^-?\d+(,\d+)?$/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
   const n=v=>String(v).replace('.',',');
   let head,rows,name;
   if(kind==='abast'){
@@ -1515,9 +1520,24 @@ function exportCsv(kind){
   }
   if(!rows.length){toast('Não há registros para exportar.',true);return}
   const csv='﻿'+[head].concat(rows).map(r=>r.map(q).join(';')).join('\r\n');
-  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  const a=document.createElement('a');a.href=url;a.download='frota-'+name+'-'+todayStr()+'.csv';document.body.appendChild(a);a.click();a.remove();
+  baixar('frota-'+name+'-'+todayStr()+'.csv','text/csv;charset=utf-8',csv);
+}
+function baixar(nome,tipo,conteudo){
+  const url=URL.createObjectURL(new Blob([conteudo],{type:tipo}));
+  const a=document.createElement('a');a.href=url;a.download=nome;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+// cópia de segurança: lê tudo de novo no banco; se alguma parte falhar, não gera arquivo incompleto
+const TABELAS_COPIA=['motos','abastecimentos','manutencoes','documentos','perfis','config_intervalos','avisos_config','avisos_enviados'];
+async function baixarCopia(btn){
+  if(!isAdmin())return;
+  await busy(btn,async()=>{
+    const tabelas={};
+    try{for(const t of TABELAS_COPIA)tabelas[t]=await fetchAll(t,'id')}
+    catch(e){console.error(e);toast('Não consegui baixar a cópia. Confira a internet e tente de novo.',true);return}
+    baixar('frota-copia-'+todayStr()+'.json','application/json',JSON.stringify({gerado_em:new Date().toISOString(),tabelas},null,1));
+    toast('Cópia baixada.');
+  });
 }
 
 /* ---------- eventos ---------- */
@@ -1566,6 +1586,7 @@ document.addEventListener('click',async e=>{
     case 'email-resumo':emailResumo(b);break;
     case 'export-rel':exportCsv('rel');break;
     case 'imprimir':window.print();break;
+    case 'copia':baixarCopia(b);break;
     case 'av-teste':{
       const l=emailsLista($('#av-copia').value);
       if(!l.length||!emailsOk(l)){toast('Preencha o e-mail de cópia acima com um endereço válido para receber o teste.',true);break}
@@ -1617,7 +1638,7 @@ $('#f-docs').addEventListener('change',renderDocs);
 $('#f-docs-tipo').addEventListener('change',renderDocs);
 $('#rel-mes').addEventListener('change',renderRel);
 $('#d-tipo').addEventListener('change',()=>{$('#d-pago-box').hidden=$('#d-tipo').value!=='multa'});
-function ppl(){const l=num($('#a-litros').value),v=num($('#a-valor').value);$('#a-ppl').textContent=(l>0&&v>0)?'= R$ '+nf2.format(v/l)+' por litro':''}
+function ppl(){const l=num($('#a-litros').value),v=reais($('#a-valor').value);$('#a-ppl').textContent=(l>0&&v>0)?'= R$ '+nf2.format(v/l)+' por litro':''}
 $('#a-litros').addEventListener('input',ppl);$('#a-valor').addEventListener('input',ppl);
 function kmWarn(selId,inputId,hintId){
   const m=motoById($(selId).value),k=kmNum($(inputId).value),h=$(hintId);
@@ -1672,7 +1693,8 @@ async function enter(){
   const {data:ud}=await sb.auth.getUser();
   const user=ud&&ud.user;
   if(!user){showLogin();return}
-  const {data:p}=await sb.from('perfis').select('*').eq('id',user.id).maybeSingle();
+  const {data:p,error:ep}=await sb.from('perfis').select('*').eq('id',user.id).maybeSingle();
+  if(ep){console.error(ep);showLogin('Não consegui carregar seu cadastro. Confira a internet e tente de novo.');return}
   if(!p||!p.ativo){
     S.loginMsg='Usuário desativado. Fale com o administrador.';
     await window.FrotaPush.sair();
