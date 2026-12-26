@@ -6,6 +6,15 @@
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex,nofollow">
 <title>Frota de Entrega · Sinfel</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#EDF0F3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D141A" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Frota Sinfel">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
@@ -178,6 +187,9 @@ input:focus,select:focus{outline:2px solid var(--accent);outline-offset:0;border
 #toast.err{background:var(--bad);color:#fff}
 .banner{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:12px 14px;font-weight:500}
 body:not(.is-admin) .admin-only{display:none!important}
+.passos{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px}
+.versao-nova{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:60;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 24px);background:var(--surface);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.18);font-weight:600}
+@media print{.versao-nova{display:none!important}}
 @media print{
   body{background:#fff;color:#000;padding:0}
   nav.tabs,.who,.head-row .btns,.filters,#toast,.panel,.hint{display:none!important}
@@ -211,6 +223,7 @@ body:not(.is-admin) .admin-only{display:none!important}
           <button class="btn primary block" type="submit" id="l-btn">Entrar</button>
         </form>
         <p class="small muted">Não tem acesso ou esqueceu a senha? Fale com o administrador do sistema.</p>
+        <button class="btn block" type="button" data-instalar hidden>Instalar app</button>
       </div>
     </div>
   </div>
@@ -225,6 +238,7 @@ body:not(.is-admin) .admin-only{display:none!important}
       <div class="who">
         <span><b id="who-nome"></b><span class="badge" id="who-papel"></span></span>
         <div class="btns">
+          <button class="btn small" type="button" data-instalar hidden>Instalar app</button>
           <button class="btn small" type="button" data-act="open-senha">Alterar senha</button>
           <button class="btn small" type="button" data-act="sair">Sair</button>
         </div>
@@ -523,10 +537,34 @@ body:not(.is-admin) .admin-only{display:none!important}
     <div class="acoes"><button class="btn" type="button" id="cm-nao">Voltar e corrigir</button><button class="btn primary" type="button" id="cm-sim">Sim, está correta</button></div>
   </div>
 </div>
+<div class="modal" id="ajuda-instalar" role="dialog" aria-modal="true" aria-labelledby="ai-titulo" hidden>
+  <div class="box">
+    <h3 id="ai-titulo">Instalar o app no celular</h3>
+    <div id="ajuda-ios">
+      <ol class="passos">
+        <li>Abra <b>frota.sinfel.com.br</b> no <b>Safari</b>.</li>
+        <li>Toque em <b>Compartilhar</b> (quadrado com uma seta para cima). Se ele não aparecer, toque antes em <b>•••</b>.</li>
+        <li>Role a lista e toque em <b>Adicionar à Tela de Início</b>.</li>
+        <li>Se aparecer <b>Abrir como App da Web</b>, deixe ligado e toque em <b>Adicionar</b>.</li>
+      </ol>
+      <p class="hint" style="margin-top:12px">Na primeira vez que abrir pelo ícone, entre com seu usuário e senha de novo.</p>
+    </div>
+    <div id="ajuda-android" hidden>
+      <ol class="passos">
+        <li>Abra <b>frota.sinfel.com.br</b> no <b>Chrome</b>.</li>
+        <li>Toque no menu <b>⋮</b>, no canto de cima.</li>
+        <li>Toque em <b>Adicionar à tela inicial</b> ou <b>Instalar app</b> e confirme.</li>
+      </ol>
+    </div>
+    <div class="acoes"><button class="btn primary" type="button" id="ajuda-fechar">Entendi</button></div>
+  </div>
+</div>
+<div class="versao-nova" id="versao-nova" role="status" hidden><span>Há uma versão nova do sistema.</span><button class="btn primary small" type="button" id="versao-atualizar">Atualizar</button></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
+<script src="app.js"></script>
 <script>
 (function(){
 'use strict';
