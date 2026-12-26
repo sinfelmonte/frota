@@ -240,7 +240,7 @@ body:not(.is-admin) .admin-only{display:none!important}
         <span><b id="who-nome"></b><span class="badge" id="who-papel"></span></span>
         <div class="btns">
           <button class="btn small" type="button" data-instalar hidden>Instalar app</button>
-          <button class="btn small admin-only" type="button" data-act="open-senha">Alterar senha</button>
+          <button class="btn small" type="button" data-act="open-senha">Alterar senha</button>
           <button class="btn small" type="button" id="push-ativar" hidden></button>
           <button class="btn small" type="button" data-act="sair">Sair</button>
         </div>
@@ -252,7 +252,7 @@ body:not(.is-admin) .admin-only{display:none!important}
       <form class="grid" id="form-senha" autocomplete="off">
         <div class="field"><label for="s-nova">Nova senha</label><input type="password" id="s-nova" autocomplete="new-password" minlength="10" required></div>
         <div class="field"><label for="s-conf">Repita a nova senha</label><input type="password" id="s-conf" autocomplete="new-password" minlength="10" required></div>
-        <div class="form-actions"><button class="btn primary" type="submit">Salvar senha</button><span class="hint">Mínimo de 10 caracteres.</span></div>
+        <div class="form-actions"><button class="btn primary" type="submit">Salvar senha</button><span class="hint" id="s-regra"></span></div>
       </form>
     </div>
 
@@ -520,13 +520,13 @@ body:not(.is-admin) .admin-only{display:none!important}
           <div class="field" id="u-senha-box" hidden><label for="u-senha">Senha inicial</label><input type="password" id="u-senha" autocomplete="new-password" minlength="10"><span class="hint">Mínimo de 10 caracteres.</span></div>
           <div class="field"><label for="u-papel">Perfil</label>
             <select id="u-papel"><option value="funcionario">Funcionário (registra abastecimento e manutenção)</option><option value="admin">Administrador (acesso total)</option></select></div>
-          <p class="hint field wide" id="u-sorteio">A senha do funcionário é sorteada pelo sistema e aparece depois de criar.</p>
+          <p class="hint field wide" id="u-sorteio">O sistema sorteia uma senha provisória, que aparece depois de criar. No primeiro acesso a pessoa escolhe a dela.</p>
           <div class="form-actions"><button class="btn primary" type="submit" id="u-save">Criar usuário</button><button class="btn" type="button" data-act="close-usuario">Cancelar</button></div>
         </form>
       </div>
 
       <div id="usuarios-list"></div>
-      <p class="hint">Funcionário esqueceu a senha? Toque em "Nova senha": o sistema sorteia 6 números e a senha antiga deixa de valer.</p>
+      <p class="hint">Funcionário esqueceu a senha? Toque em "Nova senha": o sistema sorteia uma senha provisória, a antiga deixa de valer e a pessoa escolhe outra ao entrar.</p>
     </section>
   </div>
 
@@ -543,11 +543,23 @@ body:not(.is-admin) .admin-only{display:none!important}
 </div>
 <div class="modal" id="senha-nova" role="dialog" aria-modal="true" aria-labelledby="sn-titulo" hidden>
   <div class="box">
-    <h3 id="sn-titulo">Senha nova</h3>
+    <h3 id="sn-titulo">Senha provisória</h3>
     <div>Usuário: <b id="sn-usuario"></b></div>
     <div class="senha-num" id="sn-senha"></div>
     <p class="resumo">Entregue só para essa pessoa. Depois de fechar, a senha não aparece de novo.</p>
     <div class="acoes"><button class="btn primary" type="button" id="sn-ok">Já anotei, fechar</button></div>
+  </div>
+</div>
+<div class="modal" id="troca" role="dialog" aria-modal="true" aria-labelledby="tr-titulo" hidden>
+  <div class="box">
+    <h3 id="tr-titulo">Crie sua senha nova</h3>
+    <p class="resumo">Para continuar, escolha 6 números só seus. Não use sequências (123, 321), 3 números iguais nem blocos repetidos (121212).</p>
+    <form id="form-troca" class="grid" autocomplete="off">
+      <div class="field wide"><label for="tr-nova">Senha nova</label><input type="password" id="tr-nova" inputmode="numeric" maxlength="6" autocomplete="new-password" required></div>
+      <div class="field wide"><label for="tr-conf">Repita a senha nova</label><input type="password" id="tr-conf" inputmode="numeric" maxlength="6" autocomplete="new-password" required></div>
+      <p class="hint warn field wide" id="tr-msg" role="alert"></p>
+      <div class="form-actions"><button class="btn primary" type="submit" id="tr-salvar">Salvar e entrar</button><button class="btn" type="button" id="tr-sair">Sair</button></div>
+    </form>
   </div>
 </div>
 <div class="modal" id="ajuda-instalar" role="dialog" aria-modal="true" aria-labelledby="ai-titulo" hidden>
@@ -1522,7 +1534,7 @@ document.addEventListener('click',async e=>{
     case 'open-moto':openMoto(id);break;
     case 'open-ret':openRet(id);break;
     case 'open-usuario':$('#form-usuario').reset();campoSenhaUsuario();show('#panel-usuario');$('#u-usuario').focus({preventScroll:true});break;
-    case 'open-senha':$('#form-senha').reset();show('#panel-senha');break;
+    case 'open-senha':$('#form-senha').reset();regraSenha();show('#panel-senha');break;
     case 'close-abast':S.editA=null;$('#panel-abast').hidden=true;break;
     case 'close-manut':S.editT=null;$('#panel-manut').hidden=true;break;
     case 'close-moto':$('#panel-moto').hidden=true;break;
@@ -1618,19 +1630,39 @@ function kmWarn(selId,inputId,hintId){
 $('#a-km').addEventListener('input',()=>kmWarn('#a-moto','#a-km','#a-km-hint'));
 $('#t-km').addEventListener('input',()=>kmWarn('#t-moto','#t-km','#t-km-hint'));
 
+function regraSenha(){
+  const func=!isAdmin();
+  ['#s-nova','#s-conf'].forEach(id=>{const i=$(id);i.minLength=func?6:10;if(func){i.maxLength=6;i.inputMode='numeric'}else{i.removeAttribute('maxlength');i.removeAttribute('inputmode')}});
+  $('#s-regra').textContent=func?'6 números, sem sequências nem repetições.':'Mínimo de 10 caracteres.';
+}
+// Funcionário: a regra é conferida no banco. Devolve a mensagem de erro, ou '' se deu certo.
+async function salvarSenha(n,c,func){
+  if(!func&&n.length<10)return 'A senha precisa ter pelo menos 10 caracteres.';
+  if(n!==c)return 'As senhas não são iguais.';
+  const r=func?await sb.rpc('trocar_minha_senha',{p_nova:n}):await sb.auth.updateUser({password:n});
+  return r.error?'Não foi possível trocar a senha: '+(r.error.message||''):'';
+}
 $('#form-senha').addEventListener('submit',async e=>{
   e.preventDefault();
-  const n=$('#s-nova').value,c=$('#s-conf').value;
-  if(n.length<10){toast('A senha precisa ter pelo menos 10 caracteres.',true);return}
-  if(n!==c){toast('As senhas não são iguais.',true);return}
-  const r=await sb.auth.updateUser({password:n});
-  if(r.error){toast('Não foi possível trocar a senha: '+(r.error.message||''),true);return}
+  const erro=await salvarSenha($('#s-nova').value,$('#s-conf').value,!isAdmin());
+  if(erro){toast(erro,true);return}
   $('#panel-senha').hidden=true;toast('Senha alterada.');
 });
+$('#form-troca').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const btn=$('#tr-salvar');btn.disabled=true;$('#tr-msg').textContent='';
+  try{
+    const erro=await salvarSenha($('#tr-nova').value,$('#tr-conf').value,true);
+    if(erro){$('#tr-msg').textContent=erro;return}
+    $('#troca').hidden=true;toast('Senha alterada.');await enter();
+  }finally{btn.disabled=false}
+});
+$('#tr-sair').addEventListener('click',async()=>{await window.FrotaPush.sair();await sb.auth.signOut();showLogin()});
 
 /* ---------- entrar / sair ---------- */
 function showLogin(msg){
   S.perfil=null;
+  $('#troca').hidden=true;
   $('#app').hidden=true;$('#login-screen').hidden=false;
   $('#login-msg').textContent=msg||S.loginMsg||'';S.loginMsg='';
   document.body.classList.remove('is-admin');
@@ -1645,6 +1677,10 @@ async function enter(){
     S.loginMsg='Usuário desativado. Fale com o administrador.';
     await window.FrotaPush.sair();
     await sb.auth.signOut();showLogin('Usuário desativado. Fale com o administrador.');return;
+  }
+  if(p.trocar_senha&&p.papel!=='admin'){
+    $('#login-screen').hidden=true;$('#app').hidden=true;
+    $('#form-troca').reset();$('#tr-msg').textContent='';$('#troca').hidden=false;return;
   }
   S.perfil=p;S.loaded=false;
   document.body.classList.toggle('is-admin',p.papel==='admin');
