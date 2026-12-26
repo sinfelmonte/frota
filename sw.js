@@ -32,3 +32,20 @@ self.addEventListener('fetch', e => {
   e.respondWith(req.mode !== 'navigate' ? rede : rede.catch(() =>
     new Response(SEM_INTERNET, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } })));
 });
+
+/* ---------- notificações ---------- */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data.json(); } catch (_) {}
+  // Todo push precisa mostrar uma notificação, mesmo que o conteúdo venha vazio.
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Frota Sinfel', {
+    body: d.texto || 'Há um aviso sobre a frota.',
+    icon: '/icons/icon-192.png',
+    tag: d.tag || undefined
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    .then(janelas => janelas.length ? janelas[0].focus() : self.clients.openWindow('/')));
+});

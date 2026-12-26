@@ -240,6 +240,7 @@ body:not(.is-admin) .admin-only{display:none!important}
         <div class="btns">
           <button class="btn small" type="button" data-instalar hidden>Instalar app</button>
           <button class="btn small" type="button" data-act="open-senha">Alterar senha</button>
+          <button class="btn small" type="button" id="push-ativar" hidden></button>
           <button class="btn small" type="button" data-act="sair">Sair</button>
         </div>
       </div>
@@ -325,6 +326,7 @@ body:not(.is-admin) .admin-only{display:none!important}
           <div class="sect-title label-up">Avisos por e-mail</div>
           <div class="field"><label for="m-resp">Responsável pela moto</label><input type="text" id="m-resp" placeholder="ex.: João"></div>
           <div class="field"><label for="m-email">E-mail que recebe os avisos</label><input type="text" inputmode="email" id="m-email" autocapitalize="none" spellcheck="false" placeholder="nome@empresa.com.br"><span class="hint">Pode ter mais de um, separados por vírgula.</span></div>
+          <div class="field" id="m-usuario-box" hidden><label for="m-usuario">Usuário que recebe no celular</label><select id="m-usuario"></select><span class="hint">Os administradores recebem os avisos de todas as motos.</span></div>
           <div class="form-actions"><button class="btn primary" type="submit" id="m-save">Salvar moto</button><button class="btn" type="button" data-act="close-moto">Cancelar</button></div>
         </form>
       </div>
@@ -565,6 +567,7 @@ body:not(.is-admin) .admin-only{display:none!important}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="push.js"></script>
 <script>
 (function(){
 'use strict';
@@ -602,7 +605,7 @@ const BASE=[
 ];
 const LEGADO={pneus:'Pneus'}; // registros antigos, de antes de separar dianteiro e traseiro
 
-const S={motos:[],abast:[],manut:[],docs:[],docsOk:true,av:null,avLog:[],avOk:true,avDirty:false,perfis:[],cfg:null,perfil:null,armed:null,ajustesDirty:false,loaded:false,loginMsg:''};
+const S={motos:[],abast:[],manut:[],docs:[],docsOk:true,av:null,avLog:[],avOk:true,avDirty:false,perfis:[],cfg:null,perfil:null,armed:null,pushDb:false,ajustesDirty:false,loaded:false,loginMsg:''};
 const isAdmin=()=>!!S.perfil&&S.perfil.papel==='admin';
 
 /* ---------- utilidades ---------- */
@@ -1182,6 +1185,10 @@ function openMoto(id){
   $('#m-ipva-venc').value=(m&&m.ipva_venc)||'';$('#m-lic-venc').value=(m&&m.lic_venc)||'';
   $('#m-resp').value=(m&&m.responsavel)||'';$('#m-email').value=(m&&m.email)||'';
   $('#m-crlv').value='';
+  $('#m-usuario-box').hidden=!S.pushDb;
+  const dono=(m&&m.responsavel_id)||'';
+  $('#m-usuario').innerHTML='<option value="">Ninguém</option>'+S.perfis.filter(p=>p.ativo||p.id===dono).sort((a,b)=>a.nome.localeCompare(b.nome)).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.nome)+'</option>').join('');
+  $('#m-usuario').value=dono;
   $('#m-crlv-atual').innerHTML=(m&&m.crlv_path)
     ?'Arquivo atual: <b>'+esc(m.crlv_nome||'CRLV')+'</b> · <button class="link" type="button" data-act="abrir-crlv" data-id="'+esc(m.id)+'">Abrir</button> · <label><input type="checkbox" id="m-crlv-rem"> remover</label><br><span class="muted">Escolher outro arquivo acima substitui este.</span>'
     :'';
@@ -1250,6 +1257,7 @@ $('#form-moto').addEventListener('submit',async e=>{
     km_inicial:isFinite(km)?km:null,renavam:$('#m-renavam').value.trim(),chassi:$('#m-chassi').value.trim().toUpperCase(),motor:$('#m-motor').value.trim().toUpperCase(),
     categoria:$('#m-cat').value.trim(),proprietario:$('#m-prop').value.trim(),doc:$('#m-doc').value.trim(),ipva_ano:Number($('#m-ipva').value)||null,lic_ano:Number($('#m-lic').value)||null,
     ipva_venc:$('#m-ipva-venc').value||null,lic_venc:$('#m-lic-venc').value||null,responsavel:$('#m-resp').value.trim()||null,email:emails.length?emails.join(', '):null};
+  if(S.pushDb)data.responsavel_id=$('#m-usuario').value||null;
   await busy($('#m-save'),async()=>{
     const novoId=id||(window.crypto&&crypto.randomUUID?crypto.randomUUID():null);
     const file=$('#m-crlv').files&&$('#m-crlv').files[0];
@@ -1550,7 +1558,7 @@ document.addEventListener('click',async e=>{
     case 'rest-tipo':mudarTipo(id,'restaurar');break;
     case 'toggle-ativo':{const p=S.perfis.find(x=>x.id===id);if(p)updPerfil(id,{ativo:!p.ativo},p.ativo?'Usuário desativado.':'Usuário ativado.');break}
     case 'toggle-papel':{const p=S.perfis.find(x=>x.id===id);if(p)updPerfil(id,{papel:p.papel==='admin'?'funcionario':'admin'},'Perfil alterado.');break}
-    case 'sair':await sb.auth.signOut();break;
+    case 'sair':b.disabled=true;try{await window.FrotaPush.sair();await sb.auth.signOut()}finally{b.disabled=false}break;
   }
 });
 $('#ajustes-body').addEventListener('input',()=>{S.ajustesDirty=true});
@@ -1601,6 +1609,7 @@ async function enter(){
   const {data:p}=await sb.from('perfis').select('*').eq('id',user.id).maybeSingle();
   if(!p||!p.ativo){
     S.loginMsg='Usuário desativado. Fale com o administrador.';
+    await window.FrotaPush.sair();
     await sb.auth.signOut();showLogin('Usuário desativado. Fale com o administrador.');return;
   }
   S.perfil=p;S.loaded=false;
@@ -1609,6 +1618,7 @@ async function enter(){
   $('#login-screen').hidden=true;$('#app').hidden=false;
   setTab('painel');
   renderAll();
+  window.FrotaPush.entrar(sb).then(ok=>{S.pushDb=ok}).catch(e=>console.warn(e));
   await loadAll();
 }
 $('#form-login').addEventListener('submit',async e=>{
@@ -1631,6 +1641,8 @@ $('#form-login').addEventListener('submit',async e=>{
 });
 
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.perfil)loadAll()});
+
+document.addEventListener('frota-aviso',e=>toast(e.detail.m,e.detail.erro));
 
 /* ---------- início ---------- */
 (async function boot(){
