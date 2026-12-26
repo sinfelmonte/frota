@@ -1464,23 +1464,19 @@ $('#form-usuario').addEventListener('submit',async e=>{
   const func=papel==='funcionario';
   if(!func&&senha.length<10){toast('A senha do administrador precisa ter pelo menos 10 caracteres.',true);return}
   await busy($('#u-save'),async()=>{
-    // cliente separado, sem guardar sessão, para não trocar o login do administrador
-    const tmp=window.supabase.createClient(baseUrl(),CFG.SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
-    const {data,error}=await tmp.auth.signUp({email:userToEmail(usuario),password:func?senhaProvisoria():senha,options:{data:{nome}}});
-    if(error){
-      console.error(error);
-      toast(/registered|already/i.test(error.message||'')?'Esse usuário já existe.':'Não foi possível criar o usuário: '+(error.message||''),true);return;
+    // a conta é criada pela função "avisos" (o cadastro público do Supabase fica desligado)
+    let r;
+    try{r=await sb.functions.invoke('avisos',{body:{acao:'criar_usuario',usuario,nome,papel,senha:func?undefined:senha}})}catch(e){r={error:e}}
+    if(r.error||!r.data||!r.data.ok||!r.data.id){
+      let msg=r.data&&r.data.mensagem;
+      if(r.error){console.error(r.error);try{const j=await r.error.context.json();msg=j&&j.mensagem}catch(e){}}
+      toast(msg||'Não foi possível criar o usuário. Tente de novo.',true);await loadAll();return;
     }
-    if(!data||!data.user){toast('Não foi possível criar o usuário.',true);return}
-    const r=await sb.from('perfis').update({nome,papel,ativo:true}).eq('id',data.user.id);
-    if(r.error){dbErr(r.error,'Usuário criado, mas não consegui ativá-lo. Ative na lista.');await loadAll();return}
     $('#panel-usuario').hidden=true;toast('Usuário '+usuario+' criado.');
-    if(func)await novaSenha(data.user.id,usuario);
+    if(func)await novaSenha(r.data.id,usuario);
     await loadAll();
   });
 });
-// Vale só entre criar a conta e o sorteio; ninguém chega a ver.
-function senhaProvisoria(){return Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('')}
 function campoSenhaUsuario(){
   const func=$('#u-papel').value==='funcionario';
   $('#u-senha-box').hidden=func;$('#u-senha').required=!func;$('#u-sorteio').hidden=!func;
