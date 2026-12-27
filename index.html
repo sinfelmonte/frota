@@ -471,6 +471,7 @@ body:not(.is-admin) .admin-only{display:none!important}
       </div>
       <div class="filters"><label class="label-up" for="rel-mes">Mês</label><select id="rel-mes"></select></div>
       <div id="rel-body"></div>
+      <div class="col" id="rel-km" style="max-width:none"></div>
       <div><h3 style="margin-bottom:10px">Últimos 6 meses</h3><div id="rel-hist"></div></div>
       <p class="hint">Combustível vem dos abastecimentos, manutenção da aba Manutenção, e “Seguro e multas” dos documentos que tiverem valor. Notas de manutenção anexadas não entram, para não contar em dobro.</p>
       <p class="hint">“Baixar cópia dos dados” salva todos os registros num arquivo, sem os anexos (CRLV e documentos). Baixe de tempos em tempos e guarde em lugar seguro, porque o arquivo tem dados das motos e dos usuários.</p>
@@ -911,13 +912,14 @@ function renderHome(){
     const items=[];as.forEach(m=>items.push.apply(items,pendencias(m)));
     items.sort((a,b)=>(a.level===b.level?0:a.level==='bad'?-1:1)||a.km-b.km);
     const dp=[];as.forEach(m=>docItems(m).forEach(i=>dp.push(i)));
+    as.forEach(m=>{const c=consumoPior(motoStats(m));if(c)dp.push({m,nome:'Consumo piorou',txt:'Último: '+nf1.format(c.ultimo)+' km/l. Média antes: '+nf1.format(c.media)+' km/l',level:'warn',go:'hist'})});
     dp.sort((a,b)=>(a.level==='bad'?0:a.level==='warn'?1:2)-(b.level==='bad'?0:b.level==='warn'?1:2));
     const cartao=(m,titulo,txt,level,botao)=>'<div class="cartao"><div class="linha">'+plate(m.placa,true)+'<b>'+esc(donoNome(m))+'</b><span class="pill fim '+level+'">'+({bad:'Vencido',warn:'Atenção',none:'Sem info'})[level]+'</span></div>'+
       '<div class="linha"><span><b>'+esc(titulo)+'</b><br><span class="small muted">'+esc(txt)+'</span></span><span class="fim">'+botao+'</span></div></div>';
     box.innerHTML=vazio+(as.length?'<h2>Pendências</h2>':'')+
       (as.length&&!items.length&&!dp.length?'<div class="aviso ok"><b>Tudo em dia</b>Nenhuma pendência nas motos.</div>':'')+
       items.map(i=>cartao(i.m,i.titulo,i.txt,i.level,'<button class="btn small" type="button" data-act="open-manut" data-moto="'+esc(i.m.id)+'" data-tipo="'+esc(i.tipo)+'">Registrar</button>')).join('')+
-      dp.map(i=>cartao(i.m,i.nome,i.txt,i.level,i.go==='docs'?'<button class="btn small" type="button" data-act="tab" data-tab="docs">Ver</button>':'<button class="btn small" type="button" data-act="open-moto" data-id="'+esc(i.m.id)+'">Atualizar</button>')).join('')+
+      dp.map(i=>cartao(i.m,i.nome,i.txt,i.level,i.go==='hist'?'<button class="btn small" type="button" data-act="ver-hist" data-id="'+esc(i.m.id)+'">Ver</button>':i.go==='docs'?'<button class="btn small" type="button" data-act="tab" data-tab="docs">Ver</button>':'<button class="btn small" type="button" data-act="open-moto" data-id="'+esc(i.m.id)+'">Atualizar</button>')).join('')+
       botoes;
     return;
   }
@@ -1123,11 +1125,30 @@ function relMoto(m,mes){
   const r={m,litros:somar(ab,x=>x.litros),comb:somar(ab,x=>x.valor),man:somar(mn,x=>x.custo),doc:somar(dc,x=>x.valor)};
   r.total=r.comb+r.man+r.doc;return r;
 }
+// km rodados no mês: maior km conhecido até o fim do mês menos o maior de antes dele.
+// Sem nada antes, parte do menor km lançado no próprio mês.
+function kmNoMes(m,mes){
+  const regs=S.abast.concat(S.manut).filter(x=>x.moto_id===m.id&&typeof x.km==='number');
+  const dentro=regs.filter(x=>String(x.data).startsWith(mes)).map(x=>x.km);
+  if(!dentro.length)return 0;
+  const antes=regs.filter(x=>String(x.data).slice(0,7)<mes).map(x=>x.km);
+  const base=antes.length?Math.max.apply(null,antes):Math.min.apply(null,dentro);
+  return Math.max(0,Math.max.apply(null,dentro)-base);
+}
+// R$ por km (combustível + manutenção; seguro e multas não dependem do quanto se roda)
+function custoKm(r,mes){const km=kmNoMes(r.m,mes);return {km,porKm:km>0&&r.comb+r.man>0?(r.comb+r.man)/km:null}}
+// consumo piorou: a última medição está 15% ou mais abaixo da média das anteriores (no mínimo 3)
+function consumoPior(st){
+  const v=st.f.filter(x=>st.cons[x.id]).map(x=>st.cons[x.id]);
+  if(v.length<4)return null;
+  const ultimo=v.pop(),media=v.reduce((a,b)=>a+b,0)/v.length;
+  return ultimo<=media*0.85?{ultimo,media}:null;
+}
 function relLinhas(mes){return S.motos.map(m=>relMoto(m,mes)).filter(r=>r.total>0||r.litros>0).sort((a,b)=>b.total-a.total)}
 function renderRel(){
   const sel=$('#rel-mes');
   if(!sel.options.length){sel.innerHTML=mesesLista(12).map(k=>'<option value="'+k+'">'+esc(mesLabel(k))+'</option>').join('')}
-  if(!S.loaded){$('#rel-body').innerHTML=loadingBox;$('#rel-hist').innerHTML='';return}
+  if(!S.loaded){$('#rel-km').innerHTML='';$('#rel-body').innerHTML=loadingBox;$('#rel-hist').innerHTML='';return}
   const mes=sel.value,rows=relLinhas(mes);
   if(!rows.length)$('#rel-body').innerHTML='<div class="empty"><b>Sem gastos em '+esc(mesLabel(mes))+'</b>Nenhum abastecimento, manutenção, seguro ou multa lançado neste mês.</div>';
   else{
@@ -1136,6 +1157,10 @@ function renderRel(){
       rows.map(r=>'<tr><td><div style="display:flex;gap:10px;align-items:center">'+plate(r.m.placa,true)+'<span>'+esc(r.m.apelido||label(r.m))+'</span></div></td><td class="r">'+nf1.format(r.litros)+'</td><td class="r">'+brl.format(r.comb)+'</td><td class="r">'+brl.format(r.man)+'</td><td class="r">'+brl.format(r.doc)+'</td><td class="r"><b>'+brl.format(r.total)+'</b></td></tr>').join('')+
       '</tbody><tfoot><tr><th>Total da frota</th><th class="r">'+nf1.format(T.litros)+'</th><th class="r">'+brl.format(T.comb)+'</th><th class="r">'+brl.format(T.man)+'</th><th class="r">'+brl.format(T.doc)+'</th><th class="r">'+brl.format(T.total)+'</th></tr></tfoot></table></div>';
   }
+  const ck=rows.map(r=>({r,c:custoKm(r,mes)})).filter(x=>x.c.km>0);
+  $('#rel-km').innerHTML=ck.length?'<h3>Custo por km</h3><div class="motos">'+ck.map(({r,c})=>'<div class="cartao"><div class="linha">'+plate(r.m.placa,true)+'<b>'+esc(donoNome(r.m))+'</b></div>'+
+    '<div class="linha"><b>'+(c.porKm!==null?brl.format(c.porKm)+' por km':'—')+'</b><span class="small muted fim">'+nf0.format(c.km)+' km no mês</span></div></div>').join('')+'</div>'+
+    '<p class="hint">Combustível e manutenção do mês divididos pelos km rodados. Uma manutenção cara ou um mês com poucos lançamentos distorcem o valor.</p>':'';
   $('#rel-hist').innerHTML='<div class="tablewrap"><table><thead><tr><th>Mês</th><th class="r">Combustível</th><th class="r">Manutenção</th><th class="r">Seguro e multas</th><th class="r">Total</th></tr></thead><tbody>'+
     mesesLista(6).map(k=>{const rs=S.motos.map(m=>relMoto(m,k));const c=somar(rs,r=>r.comb),mn=somar(rs,r=>r.man),dc=somar(rs,r=>r.doc);
       return '<tr><td>'+esc(mesLabel(k))+'</td><td class="r">'+brl.format(c)+'</td><td class="r">'+brl.format(mn)+'</td><td class="r">'+brl.format(dc)+'</td><td class="r"><b>'+brl.format(c+mn+dc)+'</b></td></tr>'}).join('')+'</tbody></table></div>';
@@ -1571,8 +1596,8 @@ function exportCsv(kind){
     name='abastecimentos';
   }else if(kind==='rel'){
     const mes=$('#rel-mes').value;
-    head=['Mês','Placa','Litros','Combustível','Manutenção','Seguro e multas','Total'];
-    rows=relLinhas(mes).map(r=>[mesLabel(mes),r.m.placa,n(r.litros.toFixed(2)),n(r.comb.toFixed(2)),n(r.man.toFixed(2)),n(r.doc.toFixed(2)),n(r.total.toFixed(2))]);
+    head=['Mês','Placa','Litros','Combustível','Manutenção','Seguro e multas','Total','Km rodados','R$ por km'];
+    rows=relLinhas(mes).map(r=>[mesLabel(mes),r.m.placa,n(r.litros.toFixed(2)),n(r.comb.toFixed(2)),n(r.man.toFixed(2)),n(r.doc.toFixed(2)),n(r.total.toFixed(2)),custoKm(r,mes).km,custoKm(r,mes).porKm===null?'':n(custoKm(r,mes).porKm.toFixed(2))]);
     name='custo-'+mes;
   }else{
     head=['Data','Placa','Serviço','Km','Custo','Oficina','Observação','Registrado por'];
@@ -1610,6 +1635,7 @@ document.addEventListener('click',async e=>{
   switch(a){
     case 'tab':setTab(b.dataset.tab);break;
     case 'voltar':voltar();break;
+    case 'ver-hist':$('#f-hist').value=id;renderHist();setTab('hist');break;
     case 'ver-mais':S.verMais=!S.verMais;renderHome();break;
     case 'trocar-inicio':S.trocando=!S.trocando;renderHome();break;
     case 'moto-inicio':S.motoSel=id;S.trocando=false;S.verMais=false;renderHome();break;
