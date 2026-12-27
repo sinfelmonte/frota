@@ -214,6 +214,10 @@ body:not(.is-admin) .admin-only{display:none!important}
 .tipos.erro button{border-color:var(--bad)}
 .opcao{display:flex;gap:10px;align-items:center;font-size:15px;min-height:36px}
 .opcao input{width:20px;height:20px;accent-color:var(--accent)}
+.foto label{display:flex;align-items:center;justify-content:center;border-style:dashed}
+.foto input:focus-visible+.foto-info,.foto:focus-within label{outline:2px solid var(--accent);outline-offset:2px}
+.foto-info{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.foto-info img{width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 @media print{.versao-nova{display:none!important}}
 @media print{
   body{background:#fff;color:#000;padding:0}
@@ -389,6 +393,11 @@ body:not(.is-admin) .admin-only{display:none!important}
           <label class="opcao"><input type="checkbox" id="a-parcial">Não enchi o tanque</label>
           <button class="link" type="button" id="a-data-btn" data-act="mudar-data" data-alvo="a"></button>
           <div class="field" id="a-data-box" hidden><label for="a-data">Data</label><input type="date" id="a-data" required></div>
+          <div class="foto">
+            <label class="big menor" for="a-foto">📷 Foto do cupom (opcional)</label>
+            <input type="file" id="a-foto" class="moto-sel" accept="image/*">
+            <div id="a-foto-info" class="foto-info" hidden></div>
+          </div>
           <button class="big primary" type="submit" id="a-save">Salvar</button>
         </form>
       </div>
@@ -414,6 +423,11 @@ body:not(.is-admin) .admin-only{display:none!important}
               <div class="field"><label for="t-oficina">Oficina</label><input type="text" id="t-oficina"></div>
               <div class="field"><label for="t-obs">Observação</label><input type="text" id="t-obs" placeholder="ex.: óleo 10W30, filtro trocado"></div>
             </div></details>
+          <div class="foto">
+            <label class="big menor" for="t-foto">📷 Foto da nota (opcional)</label>
+            <input type="file" id="t-foto" class="moto-sel" accept="image/*">
+            <div id="t-foto-info" class="foto-info" hidden></div>
+          </div>
           <button class="big primary" type="submit" id="t-save">Salvar</button>
         </form>
       </div>
@@ -968,7 +982,7 @@ function renderHist(){
     return '<div class="cartao"><div class="linha"><b>'+esc(a?'Abastecimento':tipoNome(x))+'</b><b class="fim">'+brl.format((a?x.valor:x.custo)||0)+'</b></div>'+
       '<div class="linha">'+(m?plate(m.placa,true):'<span class="muted">removida</span>')+'<span>'+fmtD(x.data)+' · '+nf0.format(x.km)+' km</span></div>'+
       '<div class="small muted">'+esc(extra.filter(Boolean).concat(adm&&perfilNome(x.usuario_id)?['por '+perfilNome(x.usuario_id)]:[]).join(' · '))+'</div>'+
-      ((adm||canDel(x))?'<div class="linha"><span class="fim">'+(adm?'<button class="link" type="button" data-act="edit-'+sig+'" data-id="'+esc(x.id)+'">Editar</button> ':'')+
+      ((adm||canDel(x)||x.foto_path)?'<div class="linha">'+(x.foto_path?'<button class="link" type="button" data-act="abrir-foto" data-path="'+esc(x.foto_path)+'">📷 Ver foto</button>':'')+'<span class="fim">'+(adm?'<button class="link" type="button" data-act="edit-'+sig+'" data-id="'+esc(x.id)+'">Editar</button> ':'')+
         (canDel(x)?'<button class="link danger'+(armado?' armed':'')+'" type="button" data-act="del-'+sig+'" data-id="'+esc(x.id)+'">'+(armado?'Confirmar':'Apagar')+'</button>':'')+'</span></div>':'')+'</div>'}).join('')+
     (rows.length>n?'<button class="btn" type="button" data-act="hist-mais">Mostrar mais</button>':'')
     :'<div class="empty"><b>Nada lançado ainda</b>Os abastecimentos e manutenções aparecem aqui.</div>';
@@ -1257,6 +1271,7 @@ function abrirForm(a,motoId){
   S.escolhendo=false;
   fillSelects();
   $('#form-'+(a==='a'?'abast':'manut')).reset();$('#'+a+'-data').value=todayStr();$('#'+a+'-data-box').hidden=true;textoData(a);
+  zerarFoto(a);
   const m=(motoId&&motoById(motoId))||motoInicio();
   $('#'+a+'-moto').value=m?m.id:'';
   renderPick('#'+a+'-moto',ativas());
@@ -1280,7 +1295,7 @@ function editAbast(id){
   S.editA=id;$('#a-titulo').textContent='Editar abastecimento';$('#a-save').textContent='Salvar alterações';
   escolherMoto('#a-moto',x.moto_id);$('#a-data').value=x.data;textoData('a');$('#a-km').value=String(x.km);
   $('#a-litros').value=String(x.litros).replace('.',',');$('#a-valor').value=String(x.valor).replace('.',',');
-  $('#a-parcial').checked=!x.cheio;$('#a-km-hint').textContent='';$('#a-km-hint').className='hint';
+  $('#a-parcial').checked=!x.cheio;zerarFoto('a',x.foto_path);$('#a-km-hint').textContent='';$('#a-km-hint').className='hint';
 }
 function editManut(id){
   if(!isAdmin())return;
@@ -1291,7 +1306,7 @@ function editManut(id){
   sel.value=x.tipo;renderTipos();
   S.editT=id;$('#t-titulo').textContent='Editar manutenção';$('#t-save').textContent='Salvar alterações';
   escolherMoto('#t-moto',x.moto_id);$('#t-outro').value=x.descricao||'';$('#t-data').value=x.data;textoData('t');$('#t-km').value=String(x.km);
-  $('#t-custo').value=x.custo?String(x.custo).replace('.',','):'';$('#t-oficina').value=x.oficina||'';$('#t-obs').value=x.obs||'';$('#t-mais').open=!!(x.oficina||x.obs);
+  $('#t-custo').value=x.custo?String(x.custo).replace('.',','):'';$('#t-oficina').value=x.oficina||'';$('#t-obs').value=x.obs||'';$('#t-mais').open=!!(x.oficina||x.obs);zerarFoto('t',x.foto_path);
   $('#t-km-hint').textContent='';$('#t-km-hint').className='hint';
 }
 function openMoto(id){
@@ -1423,11 +1438,50 @@ async function excluirMoto(){
   await busy(b,async()=>{
     const r=await sb.from('motos').delete().eq('id',id);
     if(r.error){dbErr(r.error);return}
-    const files=[m.crlv_path].concat(S.docs.filter(x=>x.moto_id===id).map(x=>x.arquivo_path)).filter(Boolean);
+    const files=[m.crlv_path].concat(S.docs.filter(x=>x.moto_id===id).map(x=>x.arquivo_path),S.abast.concat(S.manut).filter(x=>x.moto_id===id).map(x=>x.foto_path)).filter(Boolean);
     if(files.length){try{await sb.storage.from(BUCKET).remove(files)}catch(e){}}
     $('#panel-ret').hidden=true;toast(m.placa+' excluída.');await loadAll();
   });
 }
+
+/* ---------- foto do cupom ou da nota ---------- */
+const FOTO={a:{blob:null,antiga:null,tirar:false,lendo:null},t:{blob:null,antiga:null,tirar:false,lendo:null}};
+// reduz a foto no celular antes de enviar (lado maior com 1600 px, JPG)
+async function reduzirFoto(f){
+  const url=URL.createObjectURL(f);
+  try{
+    const img=new Image();img.src=url;await img.decode();
+    const k=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+    const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+    return await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('sem imagem')),'image/jpeg',0.72));
+  }finally{URL.revokeObjectURL(url)}
+}
+function mostrarFoto(a){
+  const f=FOTO[a],box=$('#'+a+'-foto-info');
+  const img=box.querySelector('img');if(img)URL.revokeObjectURL(img.src);
+  if(f.blob){box.innerHTML='<img alt="Foto escolhida"><span>Foto pronta</span><button class="link danger" type="button" data-act="tirar-foto" data-alvo="'+a+'">Tirar foto</button>';box.querySelector('img').src=URL.createObjectURL(f.blob)}
+  else if(f.antiga&&!f.tirar)box.innerHTML='<span>Já tem foto</span><button class="link" type="button" data-act="abrir-foto" data-path="'+esc(f.antiga)+'">Ver</button><button class="link danger" type="button" data-act="tirar-foto" data-alvo="'+a+'">Remover</button>';
+  else box.innerHTML='';
+  box.hidden=!box.innerHTML;
+}
+function zerarFoto(a,antiga){FOTO[a]={blob:null,antiga:antiga||null,tirar:false,lendo:null};$('#'+a+'-foto').value='';mostrarFoto(a)}
+['a','t'].forEach(a=>$('#'+a+'-foto').addEventListener('change',()=>{
+  const f=$('#'+a+'-foto').files[0];$('#'+a+'-foto').value='';if(!f)return;
+  const est=FOTO[a];
+  est.lendo=reduzirFoto(f).then(b=>{if(FOTO[a]===est){est.blob=b;mostrarFoto(a)}})
+    .catch(e=>{console.warn(e);toast('Não consegui abrir essa foto. Tente tirar outra.',true)});
+}));
+// envia a foto nova (se houver). Devolve o caminho, null se não há foto nova, ou false se o envio falhou.
+async function enviarFoto(a,moto_id){
+  await FOTO[a].lendo;
+  if(!FOTO[a].blob)return null;
+  const path='docs/fotos/'+moto_id+'/'+Date.now()+'-'+Math.random().toString(36).slice(2,7)+'.jpg';
+  const up=await sb.storage.from(BUCKET).upload(path,FOTO[a].blob,{contentType:'image/jpeg',upsert:false});
+  if(up.error){console.error(up.error);toast('Não foi possível enviar a foto. Tente de novo ou toque em "Tirar foto" para salvar sem ela.',true);return false}
+  return path;
+}
+async function apagarArquivo(path){if(path){try{await sb.storage.from(BUCKET).remove([path])}catch(e){}}}
 
 $('#form-abast').addEventListener('submit',async e=>{
   e.preventDefault();
@@ -1439,10 +1493,14 @@ $('#form-abast').addEventListener('submit',async e=>{
   await busy($('#a-save'),async()=>{
     const row={moto_id,data:$('#a-data').value,km,litros,valor,cheio:!$('#a-parcial').checked};
     const ed=S.editA&&isAdmin();
+    const foto=await enviarFoto('a',moto_id);if(foto===false)return;
+    const antiga=ed?FOTO.a.antiga:null,sai=antiga&&(foto||FOTO.a.tirar);
+    if(foto)row.foto_path=foto;else if(sai)row.foto_path=null;
     const r=ed?await sb.from('abastecimentos').update(row).eq('id',S.editA).select():await sb.from('abastecimentos').insert(row);
-    if(r.error){dbErr(r.error);return}
+    if(r.error){await apagarArquivo(foto);dbErr(r.error);return}
     if(ed&&!(r.data&&r.data.length)){toast('Não foi possível salvar a alteração. Rode o script 07 no Supabase.',true);return}
-    S.editA=null;setTab(S.de||'painel');toast(ed?'Abastecimento alterado.':'Abastecimento salvo.');await loadAll();
+    if(sai&&(!ed||(r.data&&r.data.length)))await apagarArquivo(antiga);
+    zerarFoto('a');S.editA=null;setTab(S.de||'painel');toast(ed?'Abastecimento alterado.':'Abastecimento salvo.');await loadAll();
   });
 });
 $('#form-manut').addEventListener('submit',async e=>{
@@ -1456,10 +1514,14 @@ $('#form-manut').addEventListener('submit',async e=>{
   await busy($('#t-save'),async()=>{
     const row={moto_id,tipo,descricao:tipo==='outro'?$('#t-outro').value.trim():'',data:$('#t-data').value,km,custo,oficina:$('#t-oficina').value.trim(),obs:$('#t-obs').value.trim()};
     const ed=S.editT&&isAdmin();
+    const foto=await enviarFoto('t',moto_id);if(foto===false)return;
+    const antiga=ed?FOTO.t.antiga:null,sai=antiga&&(foto||FOTO.t.tirar);
+    if(foto)row.foto_path=foto;else if(sai)row.foto_path=null;
     const r=ed?await sb.from('manutencoes').update(row).eq('id',S.editT).select():await sb.from('manutencoes').insert(row);
-    if(r.error){dbErr(r.error);return}
+    if(r.error){await apagarArquivo(foto);dbErr(r.error);return}
     if(ed&&!(r.data&&r.data.length)){toast('Não foi possível salvar a alteração. Rode o script 07 no Supabase.',true);return}
-    S.editT=null;setTab(S.de||'painel');toast(ed?'Manutenção alterada.':'Manutenção salva.');await loadAll();
+    if(sai&&(!ed||(r.data&&r.data.length)))await apagarArquivo(antiga);
+    zerarFoto('t');S.editT=null;setTab(S.de||'painel');toast(ed?'Manutenção alterada.':'Manutenção salva.');await loadAll();
   });
 });
 
@@ -1635,6 +1697,8 @@ document.addEventListener('click',async e=>{
   switch(a){
     case 'tab':setTab(b.dataset.tab);break;
     case 'voltar':voltar();break;
+    case 'abrir-foto':abrirArquivo(b.dataset.path);break;
+    case 'tirar-foto':{const f=FOTO[b.dataset.alvo];if(f.blob)f.blob=null;else f.tirar=true;mostrarFoto(b.dataset.alvo);break}
     case 'ver-hist':$('#f-hist').value=id;renderHist();setTab('hist');break;
     case 'ver-mais':S.verMais=!S.verMais;renderHome();break;
     case 'trocar-inicio':S.trocando=!S.trocando;renderHome();break;
@@ -1694,9 +1758,11 @@ document.addEventListener('click',async e=>{
       const key=(a==='del-abast'?'a:':'m:')+id;
       if(S.armed!==key){arm(key);break}
       S.armed=null;
+      const foto=((a==='del-abast'?S.abast:S.manut).find(x=>x.id===id)||{}).foto_path;
       const r=await sb.from(a==='del-abast'?'abastecimentos':'manutencoes').delete().eq('id',id).select();
       if(r.error){dbErr(r.error);renderAll();break}
       if(!r.data||!r.data.length){toast('Não foi possível excluir: só o administrador apaga registros com mais de 24 h ou de outra pessoa.');await loadAll();break}
+      if(isAdmin())await apagarArquivo(foto);
       toast('Registro excluído.');await loadAll();break}
     case 'export-abast':exportCsv('abast');break;
     case 'export-manut':exportCsv('manut');break;
