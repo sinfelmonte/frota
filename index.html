@@ -263,6 +263,7 @@ body:not(.is-admin) .admin-only{display:none!important}
     </header>
 
     <div id="banner" class="banner" hidden></div>
+    <div id="fila-aviso" class="banner" hidden></div>
 
     <nav class="tabs admin-only" role="tablist" aria-label="Seções">
       <button role="tab" id="tab-painel" data-act="tab" data-tab="painel" aria-selected="true">Início</button>
@@ -613,6 +614,7 @@ body:not(.is-admin) .admin-only{display:none!important}
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="push.js"></script>
+<script src="fila.js"></script>
 <script>
 (function(){
 'use strict';
@@ -825,6 +827,114 @@ function dbErr(error,fallback){
 }
 function arm(key){S.armed=key;renderAll();clearTimeout(arm._t);arm._t=setTimeout(()=>{if(S.armed===key){S.armed=null;renderAll()}},5000)}
 
+/* ---------- sem internet ---------- */
+const COPIA_DADOS='frota-dados';
+const semRede=e=>!navigator.onLine||/failed to fetch|fetch failed|networkerror|load failed|network request failed|network connection|sem resposta|abort/i.test((e&&(e.message||e.name))||'');
+const comPrazo=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('sem resposta')),ms))]);
+const novoId=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+// guarda no aparelho só o necessário para lançar sem internet (nada de documentos nem CPF/CNPJ)
+function guardarDados(){
+  const so=(l,campos)=>l.map(x=>campos.reduce((o,k)=>{o[k]=x[k];return o},{}));
+  try{
+    localStorage.setItem(COPIA_DADOS,JSON.stringify({
+      perfil:S.perfil,cfg:S.cfg,
+      perfis:so(S.perfis,['id','nome']),
+      motos:so(S.motos,['id','placa','marca','modelo','apelido','responsavel','responsavel_id','km_inicial','status']),
+      abast:so(S.abast.filter(x=>!x.pendente),['id','moto_id','data','km','litros','valor','cheio','usuario_id','criado_em']),
+      manut:so(S.manut.filter(x=>!x.pendente),['id','moto_id','tipo','descricao','data','km','custo','usuario_id','criado_em'])
+    }));
+  }catch(e){console.warn(e)}
+}
+function dadosGuardados(){try{return JSON.parse(localStorage.getItem(COPIA_DADOS))}catch(e){return null}}
+const esquecerDados=()=>{try{localStorage.removeItem(COPIA_DADOS)}catch(e){}};
+async function lerFila(){try{S.fila=await window.FrotaFila.listar()}catch(e){console.warn(e);S.fila=[]}}
+const minhaFila=()=>(S.fila||[]).filter(i=>S.perfil&&i.uid===S.perfil.id);
+// os lançamentos que aguardam envio aparecem junto com os demais, marcados
+function juntarPendentes(){
+  S.abast=S.abast.filter(x=>!x.pendente);S.manut=S.manut.filter(x=>!x.pendente);
+  minhaFila().forEach(i=>(i.tabela==='abastecimentos'?S.abast:S.manut).push(Object.assign({},i.row,{pendente:true,erro:i.erro||'',foto_path:null,usuario_id:i.uid,criado_em:new Date(i.quando).toISOString()})));
+}
+function avisoFila(){
+  const n=minhaFila().length,box=$('#fila-aviso');
+  const partes=[];
+  if(S.offline)partes.push('Sem internet.');
+  if(n)partes.push(n+(n>1?' lançamentos aguardando envio.':' lançamento aguardando envio.'));
+  else if(S.offline)partes.push('O que você lançar fica guardado e é enviado depois.');
+  box.hidden=!partes.length;
+  box.innerHTML=esc(partes.join(' '))+(n?' <button class="link" type="button" data-act="enviar-fila">Enviar agora</button>':'');
+}
+// envia um lançamento. O id vem do aparelho: repetir o envio não duplica o registro.
+async function enviarItem(tabela,row,foto){
+  if(foto){
+    const up=await sb.storage.from(BUCKET).upload(row.foto_path,foto,{contentType:'image/jpeg',upsert:false});
+    if(up.error&&!/exists|duplicate/i.test(up.error.message||'')&&String(up.error.statusCode)!=='409')return {error:up.error,daFoto:true};
+  }
+  const r=await sb.from(tabela).insert(row);
+  return r.error&&r.error.code!=='23505'?{error:r.error}:{};
+}
+// salva um lançamento novo: envia na hora ou guarda no aparelho. Devolve 'enviado', 'guardado' ou false.
+async function gravarNovo(tabela,row,a){
+  await FOTO[a].lendo;
+  const foto=FOTO[a].blob;
+  row.id=novoId();
+  if(foto)row.foto_path='docs/fotos/'+row.moto_id+'/'+row.id+'.jpg';
+  if(navigator.onLine&&!S.offline){
+    let r;
+    try{r=await comPrazo(enviarItem(tabela,row,foto),20000)}catch(e){r={error:e}}
+    if(!r.error)return 'enviado';
+    if(!semRede(r.error)){
+      if(r.daFoto){console.error(r.error);toast('Não foi possível enviar a foto. Tente de novo ou toque em "Tirar foto" para salvar sem ela.',true)}
+      else dbErr(r.error);
+      return false;
+    }
+  }
+  try{await window.FrotaFila.guardar({id:row.id,uid:S.perfil.id,tabela,row,foto,quando:Date.now()})}
+  catch(e){console.error(e);toast('Sem internet, e não consegui guardar no celular. Tente de novo quando o sinal voltar.',true);return false}
+  await lerFila();
+  return 'guardado';
+}
+let enviando=false;
+async function enviarFila(){
+  if(enviando||!S.perfil||!navigator.onLine)return 0;
+  enviando=true;let n=0;
+  try{
+    await lerFila();
+    for(const i of minhaFila()){
+      let r;
+      try{r=await comPrazo(enviarItem(i.tabela,i.row,i.foto),30000)}catch(e){r={error:e}}
+      if(!r.error){await window.FrotaFila.remover(i.id);n++}
+      else if(semRede(r.error))break;
+      else{console.error(r.error);await window.FrotaFila.guardar(Object.assign({},i,{erro:r.error.message||'Recusado pelo sistema'}))}
+    }
+    await lerFila();
+  }finally{enviando=false}
+  return n;
+}
+// internet voltou (ou o app voltou para a tela): envia o que falta e atualiza os dados
+async function sincronizar(){
+  if(!S.perfil||!navigator.onLine)return;
+  if(S.offline){
+    let u;
+    try{u=await comPrazo(sb.auth.getUser(),10000)}catch(e){return}
+    if(!u.data||!u.data.user){if(!semRede(u.error)){esquecerDados();showLogin('Entre de novo para enviar o que ficou guardado.')}return}
+    await enter();return;
+  }
+  const n=await enviarFila();
+  if(n)toast(n>1?n+' lançamentos enviados.':'Lançamento enviado.');
+  await loadAll();
+}
+function entrarSemRede(){
+  const d=dadosGuardados();
+  if(!d||!d.perfil)return false;
+  Object.assign(S,{perfil:d.perfil,cfg:d.cfg,perfis:d.perfis,motos:d.motos,abast:d.abast,manut:d.manut,docs:[],loaded:true,offline:true});
+  document.body.classList.toggle('is-admin',d.perfil.papel==='admin');
+  $('#who-nome').textContent=d.perfil.nome;S.motoSel=null;S.trocando=S.verMais=S.escolhendo=false;S.histN=30;S.de='painel';
+  $('#login-screen').hidden=true;$('#app').hidden=false;$('#banner').hidden=true;
+  setTab('painel');
+  lerFila().then(renderAll);
+  return true;
+}
+
 /* ---------- carregar dados ---------- */
 async function fetchAll(table,order){
   const out=[];let from=0;const step=1000;
@@ -849,11 +959,15 @@ async function loadAll(){
     S.motos=motos;S.abast=abast;S.manut=manut;S.perfis=perfis;S.cfg=cfg.data||null;
     S.docsOk=docs!==null;S.docs=docs||[];
     await loadAvisos();
-    S.loaded=true;
+    S.loaded=true;S.offline=false;
     $('#banner').hidden=true;
+    if(S.perfil)guardarDados();
   }catch(e){
     console.error(e);
-    const b=$('#banner');b.hidden=false;b.textContent='Não consegui carregar os dados. Confira a internet e tente de novo.';
+    const d=semRede(e)&&!S.motos.length&&dadosGuardados();
+    if(d&&S.perfil&&d.perfil.id===S.perfil.id)Object.assign(S,{cfg:d.cfg,perfis:d.perfis,motos:d.motos,abast:d.abast,manut:d.manut});
+    if(semRede(e)&&S.motos.length)S.offline=true;
+    else{const b=$('#banner');b.hidden=false;b.textContent='Não consegui carregar os dados. Confira a internet e tente de novo.'}
     S.loaded=true;
   }
   renderAll();
@@ -874,6 +988,7 @@ async function loadAvisos(){
 const loadingBox='<div class="empty">Carregando…</div>';
 function renderAll(){
   if(!S.perfil)return;
+  juntarPendentes();avisoFila();
   fillSelects();renderHome();renderCrlv();renderHist();renderMotos();renderDocs();
   completarForms();
   if(isAdmin()){renderAjustes();renderUsuarios();renderRel();renderAvisos()}
@@ -982,8 +1097,9 @@ function renderHist(){
     return '<div class="cartao"><div class="linha"><b>'+esc(a?'Abastecimento':tipoNome(x))+'</b><b class="fim">'+brl.format((a?x.valor:x.custo)||0)+'</b></div>'+
       '<div class="linha">'+(m?plate(m.placa,true):'<span class="muted">removida</span>')+'<span>'+fmtD(x.data)+' · '+nf0.format(x.km)+' km</span></div>'+
       '<div class="small muted">'+esc(extra.filter(Boolean).concat(adm&&perfilNome(x.usuario_id)?['por '+perfilNome(x.usuario_id)]:[]).join(' · '))+'</div>'+
-      ((adm||canDel(x)||x.foto_path)?'<div class="linha">'+(x.foto_path?'<button class="link" type="button" data-act="abrir-foto" data-path="'+esc(x.foto_path)+'">📷 Ver foto</button>':'')+'<span class="fim">'+(adm?'<button class="link" type="button" data-act="edit-'+sig+'" data-id="'+esc(x.id)+'">Editar</button> ':'')+
-        (canDel(x)?'<button class="link danger'+(armado?' armed':'')+'" type="button" data-act="del-'+sig+'" data-id="'+esc(x.id)+'">'+(armado?'Confirmar':'Apagar')+'</button>':'')+'</span></div>':'')+'</div>'}).join('')+
+      (x.pendente?'<div class="linha"><span class="pill warn">Aguardando envio</span>'+(x.erro?'<span class="small muted">'+esc(x.erro)+'</span>':'')+'<span class="fim"><button class="link danger'+(armado?' armed':'')+'" type="button" data-act="del-'+sig+'" data-id="'+esc(x.id)+'">'+(armado?'Confirmar':'Apagar')+'</button></span></div></div>':'')+
+      (x.pendente?'':(adm||canDel(x)||x.foto_path)?'<div class="linha">'+(x.foto_path?'<button class="link" type="button" data-act="abrir-foto" data-path="'+esc(x.foto_path)+'">📷 Ver foto</button>':'')+'<span class="fim">'+(adm?'<button class="link" type="button" data-act="edit-'+sig+'" data-id="'+esc(x.id)+'">Editar</button> ':'')+
+        (canDel(x)?'<button class="link danger'+(armado?' armed':'')+'" type="button" data-act="del-'+sig+'" data-id="'+esc(x.id)+'">'+(armado?'Confirmar':'Apagar')+'</button>':'')+'</span></div></div>':'</div>')}).join('')+
     (rows.length>n?'<button class="btn" type="button" data-act="hist-mais">Mostrar mais</button>':'')
     :'<div class="empty"><b>Nada lançado ainda</b>Os abastecimentos e manutenções aparecem aqui.</div>';
 }
@@ -1493,14 +1609,24 @@ $('#form-abast').addEventListener('submit',async e=>{
   await busy($('#a-save'),async()=>{
     const row={moto_id,data:$('#a-data').value,km,litros,valor,cheio:!$('#a-parcial').checked};
     const ed=S.editA&&isAdmin();
-    const foto=await enviarFoto('a',moto_id);if(foto===false)return;
-    const antiga=ed?FOTO.a.antiga:null,sai=antiga&&(foto||FOTO.a.tirar);
-    if(foto)row.foto_path=foto;else if(sai)row.foto_path=null;
-    const r=ed?await sb.from('abastecimentos').update(row).eq('id',S.editA).select():await sb.from('abastecimentos').insert(row);
-    if(r.error){await apagarArquivo(foto);dbErr(r.error);return}
-    if(ed&&!(r.data&&r.data.length)){toast('Não foi possível salvar a alteração. Rode o script 07 no Supabase.',true);return}
-    if(sai&&(!ed||(r.data&&r.data.length)))await apagarArquivo(antiga);
-    zerarFoto('a');S.editA=null;setTab(S.de||'painel');toast(ed?'Abastecimento alterado.':'Abastecimento salvo.');await loadAll();
+    let guardado=false;
+    if(ed){
+      if(!navigator.onLine){toast('Para editar é preciso internet.',true);return}
+      const foto=await enviarFoto('a',moto_id);if(foto===false)return;
+      const antiga=FOTO.a.antiga,sai=antiga&&(foto||FOTO.a.tirar);
+      if(foto)row.foto_path=foto;else if(sai)row.foto_path=null;
+      const r=await sb.from('abastecimentos').update(row).eq('id',S.editA).select();
+      if(r.error){await apagarArquivo(foto);dbErr(r.error);return}
+      if(!(r.data&&r.data.length)){toast('Não foi possível salvar a alteração. Rode o script 07 no Supabase.',true);return}
+      if(sai)await apagarArquivo(antiga);
+    }else{
+      const res=await gravarNovo('abastecimentos',row,'a');if(!res)return;
+      guardado=res==='guardado';
+    }
+    zerarFoto('a');S.editA=null;setTab(S.de||'painel');
+    toast(guardado?'Sem internet: guardado no celular. Será enviado depois.':ed?'Abastecimento alterado.':'Abastecimento salvo.');
+    if(guardado){renderAll();return}
+    await loadAll();
   });
 });
 $('#form-manut').addEventListener('submit',async e=>{
@@ -1514,14 +1640,24 @@ $('#form-manut').addEventListener('submit',async e=>{
   await busy($('#t-save'),async()=>{
     const row={moto_id,tipo,descricao:tipo==='outro'?$('#t-outro').value.trim():'',data:$('#t-data').value,km,custo,oficina:$('#t-oficina').value.trim(),obs:$('#t-obs').value.trim()};
     const ed=S.editT&&isAdmin();
-    const foto=await enviarFoto('t',moto_id);if(foto===false)return;
-    const antiga=ed?FOTO.t.antiga:null,sai=antiga&&(foto||FOTO.t.tirar);
-    if(foto)row.foto_path=foto;else if(sai)row.foto_path=null;
-    const r=ed?await sb.from('manutencoes').update(row).eq('id',S.editT).select():await sb.from('manutencoes').insert(row);
-    if(r.error){await apagarArquivo(foto);dbErr(r.error);return}
-    if(ed&&!(r.data&&r.data.length)){toast('Não foi possível salvar a alteração. Rode o script 07 no Supabase.',true);return}
-    if(sai&&(!ed||(r.data&&r.data.length)))await apagarArquivo(antiga);
-    zerarFoto('t');S.editT=null;setTab(S.de||'painel');toast(ed?'Manutenção alterada.':'Manutenção salva.');await loadAll();
+    let guardado=false;
+    if(ed){
+      if(!navigator.onLine){toast('Para editar é preciso internet.',true);return}
+      const foto=await enviarFoto('t',moto_id);if(foto===false)return;
+      const antiga=FOTO.t.antiga,sai=antiga&&(foto||FOTO.t.tirar);
+      if(foto)row.foto_path=foto;else if(sai)row.foto_path=null;
+      const r=await sb.from('manutencoes').update(row).eq('id',S.editT).select();
+      if(r.error){await apagarArquivo(foto);dbErr(r.error);return}
+      if(!(r.data&&r.data.length)){toast('Não foi possível salvar a alteração. Rode o script 07 no Supabase.',true);return}
+      if(sai)await apagarArquivo(antiga);
+    }else{
+      const res=await gravarNovo('manutencoes',row,'t');if(!res)return;
+      guardado=res==='guardado';
+    }
+    zerarFoto('t');S.editT=null;setTab(S.de||'painel');
+    toast(guardado?'Sem internet: guardado no celular. Será enviado depois.':ed?'Manutenção alterada.':'Manutenção salva.');
+    if(guardado){renderAll();return}
+    await loadAll();
   });
 });
 
@@ -1697,6 +1833,7 @@ document.addEventListener('click',async e=>{
   switch(a){
     case 'tab':setTab(b.dataset.tab);break;
     case 'voltar':voltar();break;
+    case 'enviar-fila':if(!navigator.onLine){toast('Ainda sem internet.',true);break}b.disabled=true;await sincronizar();break;
     case 'abrir-foto':abrirArquivo(b.dataset.path);break;
     case 'tirar-foto':{const f=FOTO[b.dataset.alvo];if(f.blob)f.blob=null;else f.tirar=true;mostrarFoto(b.dataset.alvo);break}
     case 'ver-hist':$('#f-hist').value=id;renderHist();setTab('hist');break;
@@ -1758,6 +1895,7 @@ document.addEventListener('click',async e=>{
       const key=(a==='del-abast'?'a:':'m:')+id;
       if(S.armed!==key){arm(key);break}
       S.armed=null;
+      if((S.fila||[]).some(i=>i.id===id)){await window.FrotaFila.remover(id);await lerFila();toast('Lançamento apagado do celular.');renderAll();break}
       const foto=((a==='del-abast'?S.abast:S.manut).find(x=>x.id===id)||{}).foto_path;
       const r=await sb.from(a==='del-abast'?'abastecimentos':'manutencoes').delete().eq('id',id).select();
       if(r.error){dbErr(r.error);renderAll();break}
@@ -1783,7 +1921,11 @@ document.addEventListener('click',async e=>{
       if(S.armed!==key){arm(key);break}
       S.armed=null;renderAll();
       await novaSenha(id,p.usuario);break}
-    case 'sair':b.disabled=true;try{await window.FrotaPush.sair();await sb.auth.signOut()}finally{b.disabled=false}break;
+    case 'sair':{
+      if(minhaFila().length&&!S.saindo){S.saindo=true;setTimeout(()=>{S.saindo=false},6000);toast('Há lançamentos não enviados. Eles ficam no celular até você entrar de novo. Toque em Sair outra vez para sair.',true);break}
+      S.saindo=false;b.disabled=true;esquecerDados();
+      try{await window.FrotaPush.sair();await sb.auth.signOut()}finally{b.disabled=false;showLogin()}
+      break}
   }
 });
 $('#u-papel').addEventListener('change',campoSenhaUsuario);
@@ -1848,12 +1990,14 @@ function showLogin(msg){
   $('#l-pass').value='';
 }
 async function enter(){
-  const {data:ud}=await sb.auth.getUser();
+  let ud,eu_;
+  try{eu_=await comPrazo(sb.auth.getUser(),10000);ud=eu_.data}catch(e){eu_={error:e}}
   const user=ud&&ud.user;
-  if(!user){showLogin();return}
+  if(!user){if(semRede(eu_.error)&&entrarSemRede())return;showLogin();return}
   const {data:p,error:ep}=await sb.from('perfis').select('*').eq('id',user.id).maybeSingle();
-  if(ep){console.error(ep);showLogin('Não consegui carregar seu cadastro. Confira a internet e tente de novo.');return}
+  if(ep){console.error(ep);if(semRede(ep)&&entrarSemRede())return;showLogin('Não consegui carregar seu cadastro. Confira a internet e tente de novo.');return}
   if(!p||!p.ativo){
+    esquecerDados();
     S.loginMsg='Usuário desativado. Fale com o administrador.';
     await window.FrotaPush.sair();
     await sb.auth.signOut();showLogin('Usuário desativado. Fale com o administrador.');return;
@@ -1862,14 +2006,20 @@ async function enter(){
     $('#login-screen').hidden=true;$('#app').hidden=true;
     $('#form-troca').reset();$('#tr-msg').textContent='';$('#troca').hidden=false;return;
   }
-  S.perfil=p;S.loaded=false;
+  const antes=S.perfil&&S.perfil.id===p.id&&S.offline?S.tab:null;
+  S.perfil=p;S.loaded=false;S.offline=false;
   document.body.classList.toggle('is-admin',p.papel==='admin');
-  $('#who-nome').textContent=p.nome;S.motoSel=null;S.trocando=S.verMais=S.escolhendo=false;S.histN=30;S.de='painel';
-  $('#a-moto').value='';$('#t-moto').value='';$('#f-hist').value='';
+  $('#who-nome').textContent=p.nome;
+  // voltando a ter internet no meio de um lançamento, não mexe no que já foi escolhido
+  if(!antes){S.motoSel=null;S.trocando=S.verMais=S.escolhendo=false;S.histN=30;S.de='painel';
+    $('#a-moto').value='';$('#t-moto').value='';$('#f-hist').value='';}
   $('#login-screen').hidden=true;$('#app').hidden=false;
-  setTab('painel');
+  setTab(antes||'painel');
+  await lerFila();
   renderAll();
   window.FrotaPush.entrar(sb).then(ok=>{S.pushDb=ok}).catch(e=>console.warn(e));
+  const n=await enviarFila();
+  if(n)toast(n>1?n+' lançamentos enviados.':'Lançamento enviado.');
   await loadAll();
 }
 $('#form-login').addEventListener('submit',async e=>{
@@ -1891,7 +2041,10 @@ $('#form-login').addEventListener('submit',async e=>{
   }finally{btn.disabled=false;btn.textContent='Entrar'}
 });
 
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.perfil)loadAll()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.perfil)sincronizar()});
+window.addEventListener('online',sincronizar);
+window.addEventListener('offline',()=>{if(S.perfil){S.offline=true;avisoFila()}});
+setInterval(()=>{if(!document.hidden&&(S.offline||minhaFila().length))sincronizar()},60000);
 
 document.addEventListener('frota-aviso',e=>toast(e.detail.m,e.detail.erro));
 
@@ -1903,9 +2056,13 @@ document.addEventListener('frota-aviso',e=>toast(e.detail.m,e.detail.erro));
     return;
   }
   sb=window.supabase.createClient(baseUrl(),CFG.SUPABASE_ANON_KEY);
-  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT')showLogin()});
-  const {data}=await sb.auth.getSession();
-  if(data&&data.session)await enter();else showLogin();
+  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'){esquecerDados();showLogin()}});
+  // sem internet, abre direto com o que está guardado (só existe para quem não saiu)
+  if(!navigator.onLine&&entrarSemRede())return;
+  let r;
+  try{r=await comPrazo(sb.auth.getSession(),8000)}catch(e){r={error:e}}
+  if(r.data&&r.data.session)await enter();
+  else if(!(semRede(r.error)&&entrarSemRede()))showLogin();
 })();
 })();
 </script>
