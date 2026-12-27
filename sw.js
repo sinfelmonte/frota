@@ -1,8 +1,8 @@
 /* Service worker da Frota de Entrega.
-   De propósito, NÃO guarda nada no aparelho: não usa a Cache API.
-   - Página e arquivos deste site: sempre conferidos com o servidor, sem usar cópia vencida.
-   - Supabase, fontes e bibliotecas (outros endereços): passam direto, sem interferência.
-   - Sem internet: mostra um aviso simples, em vez de uma tela antiga. */
+   Guarda no aparelho só os arquivos do próprio app, para ele abrir sem internet.
+   - Com internet: sempre usa a versão do servidor e atualiza a cópia guardada.
+   - Sem internet: abre com a última cópia. Se não houver cópia, mostra um aviso simples.
+   - Supabase, fontes e bibliotecas (outros endereços): passam direto, sem interferência. */
 'use strict';
 
 const SEM_INTERNET = `<!doctype html>
@@ -21,16 +21,35 @@ button{font:600 16px system-ui,sans-serif;padding:12px 20px;border:0;border-radi
 <button type="button" onclick="location.reload()">Tentar de novo</button>
 </main><script>addEventListener('online',()=>location.reload())</script></body></html>`;
 
-self.addEventListener('install', () => self.skipWaiting());
+const COPIA = 'frota-app-1';
+const ARQUIVOS = ['/', '/app.js', '/config.js', '/fila.js', '/push.js', '/lib/supabase-2.45.4.js',
+  '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
+
+self.addEventListener('install', e => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(COPIA).then(c => Promise.all(ARQUIVOS.map(u =>
+    fetch(u, { cache: 'no-cache' }).then(r => r.ok ? c.put(u, r) : null).catch(() => null)))));
+});
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  const navegacao = req.mode === 'navigate';
+  const chave = navegacao ? '/' : new URL(req.url).pathname;
+  const guardada = async () => (await (await caches.open(COPIA)).match(chave)) ||
+    (navegacao ? new Response(SEM_INTERNET, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }) : Response.error());
   // 'no-cache' = sempre pergunta ao servidor se há versão nova antes de usar a cópia do navegador.
-  const rede = fetch(req, { cache: 'no-cache' });
-  e.respondWith(req.mode !== 'navigate' ? rede : rede.catch(() =>
-    new Response(SEM_INTERNET, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } })));
+  const rede = fetch(req, { cache: 'no-cache' }).then(r => {
+    if (r.ok && ARQUIVOS.includes(chave)) {
+      const copia = r.clone();
+      e.waitUntil(caches.open(COPIA).then(c => c.put(chave, copia)).catch(() => {}));
+    }
+    return r;
+  });
+  // Sinal muito fraco: depois de 6 segundos usa a cópia, se houver.
+  const demora = new Promise(ok => setTimeout(ok, 6000)).then(async () => (await (await caches.open(COPIA)).match(chave)) || rede);
+  e.respondWith(Promise.race([rede, demora]).catch(guardada));
 });
 
 /* ---------- notificações ---------- */
